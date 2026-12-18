@@ -156,6 +156,9 @@ Open the panel URL printed at the end of setup, sign in, and:
    instead checks whether Google serves Gemini to that exit IP, and tells
    two kinds of "no" apart because they need different cures (hover the badge
    for the reason Google gave):
+
+   ![The Google tab: OK, Blocked and Region not supported](docs/screenshots/dashboard-google.png)
+
    - a green **OK**: the Gemini app was served;
    - a red **Blocked**: *this IP* was refused. Google answered with an error
      such as `403`, a CAPTCHA / `429`, a redirect to somewhere unexpected, or a
@@ -164,8 +167,6 @@ Open the panel URL printed at the end of setup, sign in, and:
    - a red **Region not supported**: Google says Gemini is not offered in this
      country ("isn't supported in your country" and similar). A new IP in the
      same region won't help, so use another region.
-   ![The Google tab: OK, Blocked and Region not supported](docs/screenshots/dashboard-google.png)
-
 6. **Auto restart** (Settings page) restarts running locations on a
    schedule of 1 hour to 365 days — all of them, or only the ones you tick. It
    restarts one location at a time about 3 seconds apart, leaves stopped
@@ -355,13 +356,11 @@ it, and the panel re-syncs when it starts. Only outbounds with the
 changed (saving in 3x-ui restarts its Xray). The token is stored on the
 server in `/opt/psi-panel/data/xui.json` (mode 0600) and never shown again.
 
+![The 3x-ui card on the Settings page](docs/screenshots/settings-3xui.png)
+
 If your 3x-ui uses HTTPS but you typed an `http://` address, regionhop follows
 3x-ui's redirect and switches to the `https://` address by itself. If the
 token is wrong or the web path is wrong, the error says which one it looks like.
-
-The 3x-ui, SSL and Telegram cards on the Settings page:
-
-![3x-ui, SSL and Telegram settings](docs/screenshots/settings-integrations.png)
 
 ## HTTPS for the panel
 
@@ -371,6 +370,8 @@ private key file on the server, for example `/root/cert/example.com/fullchain.pe
 and `/root/cert/example.com/privkey.pem`, tick *Enable SSL* and save. If you
 also connected 3x-ui (see above), **Fill from 3x-ui** reads those two paths from
 its settings for you.
+
+![The SSL (HTTPS) card on the Settings page](docs/screenshots/settings-ssl.png)
 
 The files are checked (a real certificate, an unencrypted key that matches it,
 not expired), copied into the panel's data folder by a small root helper, and
@@ -391,6 +392,8 @@ Manage the panel from Telegram, with buttons.
    save. The panel reads the bot's name from Telegram and shows it, and sends
    each admin a hello message. If an admin never opened the bot, press **Start**
    in it first.
+
+![The Telegram bot card on the Settings page](docs/screenshots/settings-telegram.png)
 
 What you can do in the bot:
 
