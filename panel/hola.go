@@ -3,14 +3,17 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -56,14 +59,140 @@ func runHola(t Tunnel) error {
 	}
 	defer ln.Close()
 	cmd := exec.Command(holaBinary, holaArgs(t, internal)...)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	w := newHolaWatch(os.Stderr)
+	cmd.Stdout, cmd.Stderr = w, w
 	if err := cmd.Start(); err != nil {
 		return err
 	}
 	log.Printf("hola: %s via hola-proxy on 127.0.0.1:%d, SOCKS5 on %s", strings.ToLower(t.Region), internal, ln.Addr())
 	go serveSocksBridge(ln, fmt.Sprintf("%s:%d", loopbackListen, internal))
-	err = cmd.Wait()
-	return fmt.Errorf("hola-proxy exited: %v", err)
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		return fmt.Errorf("hola-proxy exited: %v", err)
+	case why := <-w.bad:
+		pause := holaPause(filepath.Join(dataDir, t.Name, "hola-restarts.json"), time.Now())
+		log.Printf("hola: Hola is refusing this session (%s). Asking for a new one in %v.", why, pause)
+		cmd.Process.Kill()
+		<-done
+		ln.Close()
+		time.Sleep(pause)
+		return fmt.Errorf("the Hola session was refused (%s)", why)
+	}
+}
+
+// ---- session watchdog ----
+
+// hola-proxy never recovers from a session Hola has refused: when Hola's proxy
+// answers "407 Auth Failed suspicious" (or stops answering), it keeps using the
+// same anonymous user (for up to 48 hours) and every connection fails while the
+// location sits at "connecting". So its own log is watched, and when most of
+// the recent connections fail, hola-proxy is restarted to get a new session --
+// after a pause that doubles each time this keeps happening, so Hola's
+// registration is not hammered.
+
+type holaEvent struct {
+	at   time.Time
+	fail bool
+}
+
+type holaWatch struct {
+	out    io.Writer
+	mu     sync.Mutex
+	buf    []byte
+	events []holaEvent
+	fired  bool
+	bad    chan string // gets one message when the session looks dead
+}
+
+const (
+	holaWindow   = 5 * time.Minute
+	holaMinFails = 3 // and at least half of the recent connections
+)
+
+func newHolaWatch(out io.Writer) *holaWatch { return &holaWatch{out: out, bad: make(chan string, 1)} }
+
+// Write passes everything through to out and reads it line by line.
+func (w *holaWatch) Write(p []byte) (int, error) {
+	n, err := w.out.Write(p)
+	w.mu.Lock()
+	w.buf = append(w.buf, p...)
+	for {
+		i := bytes.IndexByte(w.buf, '\n')
+		if i < 0 {
+			break
+		}
+		w.note(string(w.buf[:i]), time.Now())
+		w.buf = w.buf[i+1:]
+	}
+	if len(w.buf) > 8192 { // a runaway line without a newline
+		w.buf = nil
+	}
+	w.mu.Unlock()
+	return n, err
+}
+
+// note reads one log line (mu held). Every connection logs a "Request" line,
+// and one that fails also logs "Can't satisfy CONNECT request".
+func (w *holaWatch) note(line string, now time.Time) {
+	switch {
+	case strings.Contains(line, "Request:") && strings.Contains(line, "CONNECT"):
+		w.events = append(w.events, holaEvent{now, false})
+	case strings.Contains(line, "Can't satisfy CONNECT request"):
+		w.events = append(w.events, holaEvent{now, true})
+	default:
+		return
+	}
+	cut := 0
+	for cut < len(w.events) && now.Sub(w.events[cut].at) > holaWindow {
+		cut++
+	}
+	w.events = w.events[cut:]
+	requests, fails := 0, 0
+	for _, e := range w.events {
+		if e.fail {
+			fails++
+		} else {
+			requests++
+		}
+	}
+	if !w.fired && fails >= holaMinFails && fails*2 >= requests {
+		w.fired = true
+		w.bad <- fmt.Sprintf("%d of the last %d connections failed", fails, requests)
+	}
+}
+
+// A variable so the CI test doesn't wait 45 seconds.
+var holaBasePause = 45 * time.Second
+
+type holaRestartMark struct {
+	Count int   `json:"count"`
+	Last  int64 `json:"last"`
+}
+
+// holaPause is how long to wait before asking Hola for a new session: 45
+// seconds, doubling each time this happens again (up to 15 minutes), and
+// starting over once things have been fine for half an hour. The count is kept
+// in a small file because every attempt is a new process.
+func holaPause(path string, now time.Time) time.Duration {
+	var m holaRestartMark
+	if b, err := os.ReadFile(path); err == nil {
+		json.Unmarshal(b, &m)
+	}
+	if m.Last == 0 || now.Sub(time.Unix(m.Last, 0)) > 30*time.Minute {
+		m.Count = 0
+	}
+	d := holaBasePause << uint(min(m.Count, 5))
+	if d > 15*time.Minute {
+		d = 15 * time.Minute
+	}
+	m.Count++
+	m.Last = now.Unix()
+	if b, err := json.Marshal(m); err == nil {
+		os.WriteFile(path, b, 0o600)
+	}
+	return d
 }
 
 // ---- SOCKS5 -> HTTP CONNECT bridge ----

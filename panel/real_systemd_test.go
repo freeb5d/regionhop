@@ -189,3 +189,50 @@ func TestRealSystemdRunLocation(t *testing.T) {
 		}
 	}
 }
+
+// runHola with a hola-proxy that behaves like one whose session Hola refused:
+// the watchdog must stop it, wait, and report the refused session so that the
+// unit restarts with a new one. (CI, as root; a stand-in program, not the real one.)
+func TestRealSystemdHolaWatchdog(t *testing.T) {
+	if os.Getenv("REGIONHOP_REAL_SYSTEMD") != "1" {
+		t.Skip("REGIONHOP_REAL_SYSTEMD not set")
+	}
+	if _, err := os.Stat(holaBinary); err == nil {
+		t.Skip("a real install is present; not touching it")
+	}
+	if err := os.MkdirAll(coreDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nwhile true; do\n" +
+		"echo 'PROXY   : 2026/12/18 15:30:52 handler.go:104: INFO     Request: 127.0.0.1:1 HTTP/1.1 CONNECT //example.com:443'\n" +
+		"echo 'PROXY   : 2026/12/18 15:30:53 handler.go:49: ERROR    Can'\\''t satisfy CONNECT request: bad response from upstream proxy server: 407 Auth Failed suspicious'\n" +
+		"sleep 0.2\ndone\n"
+	if err := os.WriteFile(holaBinary, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(holaBinary)
+	tun := Tunnel{Name: "citest-hola", Engine: "hola", Region: "US", SocksPort: 19993}
+	dir := filepath.Join(dataDir, tun.Name)
+	os.MkdirAll(dir, 0o755)
+	defer os.RemoveAll(dir)
+	old := holaBasePause
+	holaBasePause = 200 * time.Millisecond
+	defer func() { holaBasePause = old }()
+
+	done := make(chan error, 1)
+	go func() { done <- runHola(tun) }()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "refused") {
+			t.Fatalf("runHola returned %v, want a refused-session error", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the watchdog never stopped a session that fails every connection")
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "hola-restarts.json")); err != nil || !strings.Contains(string(b), `"count":1`) {
+		t.Errorf("restart mark: %q %v", b, err)
+	}
+	if out, _ := exec.Command("pgrep", "-f", holaBinary).Output(); len(strings.TrimSpace(string(out))) > 0 {
+		t.Errorf("the stand-in hola-proxy is still running: %s", out)
+	}
+}

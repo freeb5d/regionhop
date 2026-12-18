@@ -2,15 +2,18 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeHTTPProxy is a plain HTTP CONNECT proxy like hola-proxy's local listener:
@@ -162,5 +165,103 @@ func TestHolaArgsAndRegions(t *testing.T) {
 	}
 	if err := validateLocation(Tunnel{Name: "h1", Engine: "hola", Region: "", SocksPort: 19070}); err == nil {
 		t.Error("hola needs a country")
+	}
+}
+
+// The lines below are from a real server whose Hola session had been refused.
+const holaBadSessionLog = `PROXY   : 2026/12/18 15:30:52 handler.go:104: INFO     Request: 127.0.0.1:48006 HTTP/1.1 CONNECT //example.com:443
+PROXY   : 2026/12/18 15:30:53 handler.go:49: ERROR    Can't satisfy CONNECT request: bad response from upstream proxy server: 407 Auth Failed suspicious
+PROXY   : 2026/12/18 15:32:54 handler.go:104: INFO     Request: 127.0.0.1:41320 HTTP/1.1 CONNECT //example.com:443
+PROXY   : 2026/12/18 15:32:55 handler.go:49: ERROR    Can't satisfy CONNECT request: bad response from upstream proxy server: 407 Auth Failed suspicious
+PROXY   : 2026/12/18 15:32:57 handler.go:104: INFO     Request: 127.0.0.1:41334 HTTP/1.1 CONNECT //gemini.google.com:443
+PROXY   : 2026/12/18 15:33:02 handler.go:104: INFO     Request: 127.0.0.1:41344 HTTP/1.1 CONNECT //example.com:443
+PROXY   : 2026/12/18 15:33:17 handler.go:49: ERROR    Can't satisfy CONNECT request: dial tcp 31.210.91.240:22225: operation was canceled
+PROXY   : 2026/12/18 15:33:17 handler.go:104: INFO     Request: 127.0.0.1:42994 HTTP/1.1 CONNECT //example.com:443
+PROXY   : 2026/12/18 15:33:22 handler.go:49: ERROR    Can't satisfy CONNECT request: dial tcp 31.210.91.240:22225: operation was canceled
+`
+
+func fired(w *holaWatch) bool {
+	select {
+	case <-w.bad:
+		return true
+	default:
+		return false
+	}
+}
+
+func TestHolaWatchFiresOnARefusedSession(t *testing.T) {
+	var passed bytes.Buffer
+	w := newHolaWatch(&passed)
+	// Written in odd-sized pieces, the way a pipe delivers it.
+	for _, part := range strings.SplitAfter(holaBadSessionLog, "e") {
+		w.Write([]byte(part))
+	}
+	if !fired(w) {
+		t.Fatal("a session that fails most connections must be reported")
+	}
+	if passed.String() != holaBadSessionLog {
+		t.Error("the watchdog must pass the log through unchanged")
+	}
+}
+
+func TestHolaWatchLeavesAWorkingSessionAlone(t *testing.T) {
+	w := newHolaWatch(io.Discard)
+	for i := 0; i < 60; i++ { // plenty of traffic, nothing failing
+		w.Write([]byte("PROXY   : 2026/12/18 14:36:37 handler.go:104: INFO     Request: 127.0.0.1:33396 HTTP/1.1 CONNECT //example.com:443\n"))
+	}
+	if fired(w) {
+		t.Fatal("a session without failures must not be restarted")
+	}
+	// A few failures among many good connections (a site that is down) are normal.
+	w2 := newHolaWatch(io.Discard)
+	for i := 0; i < 20; i++ {
+		w2.Write([]byte("INFO     Request: 127.0.0.1:1 HTTP/1.1 CONNECT //example.com:443\n"))
+	}
+	for i := 0; i < 4; i++ {
+		w2.Write([]byte("ERROR    Can't satisfy CONNECT request: dial tcp 192.0.2.1:443: connection refused\n"))
+	}
+	if fired(w2) {
+		t.Fatal("4 failures out of 20 connections is not a dead session")
+	}
+}
+
+func TestHolaWatchForgetsOldFailures(t *testing.T) {
+	w := newHolaWatch(io.Discard)
+	old := time.Now().Add(-10 * time.Minute)
+	w.mu.Lock()
+	for i := 0; i < 2; i++ {
+		w.note("INFO     Request: x CONNECT //a:443", old)
+		w.note("ERROR    Can't satisfy CONNECT request: x", old)
+	}
+	// Two fresh failures: with the old ones still counted this would reach three.
+	now := time.Now()
+	w.note("INFO     Request: x CONNECT //a:443", now)
+	w.note("ERROR    Can't satisfy CONNECT request: x", now)
+	w.mu.Unlock()
+	if fired(w) {
+		t.Fatal("failures from ten minutes ago must not count")
+	}
+}
+
+func TestHolaPauseBacksOff(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hola-restarts.json")
+	now := time.Now()
+	var got []time.Duration
+	for i := 0; i < 8; i++ {
+		got = append(got, holaPause(path, now.Add(time.Duration(i)*time.Minute)))
+	}
+	want := []time.Duration{45 * time.Second, 90 * time.Second, 3 * time.Minute, 6 * time.Minute, 12 * time.Minute, 15 * time.Minute, 15 * time.Minute, 15 * time.Minute}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("pause %d = %v, want %v (all: %v)", i, got[i], want[i], got)
+		}
+	}
+	// After half an hour without trouble it starts over.
+	if d := holaPause(path, now.Add(2*time.Hour)); d != 45*time.Second {
+		t.Errorf("after a quiet period the pause should reset, got %v", d)
+	}
+	// A missing or unreadable file is just the first time.
+	if d := holaPause(filepath.Join(t.TempDir(), "none.json"), now); d != 45*time.Second {
+		t.Errorf("first pause = %v", d)
 	}
 }

@@ -293,6 +293,12 @@ Things to know before you rely on the last three:
 - **New IP:** *Restart*, the Telegram *New IP* button and auto restart give a new
   IP for WARP by registering a fresh account; for Opera and Hola the client
   picks a proxy again. The Upstream setting applies to Psiphon only.
+- **Hola can refuse a session.** It sometimes marks the anonymous user it gave
+  your server as suspicious (`407 Auth Failed suspicious` in `psictl logs`) and
+  then refuses every connection. regionhop watches for that and asks Hola for a
+  new session, waiting 45 seconds first and doubling the wait (up to 15
+  minutes) each time it happens again. Restarting a Hola location over and over
+  yourself makes it more likely.
 - The Opera and Hola programs ([opera-proxy](https://github.com/Alexey71/opera-proxy)
   and [hola-proxy](https://github.com/snawoot-proxies-forks/hola-proxy), both MIT)
   are built in the release workflow from a **pinned** commit, not the latest, and
