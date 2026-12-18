@@ -167,6 +167,20 @@ jobs:
           [ "$before" = "$(sha256sum pfx/data/ssl/cert.pem)" ]
           echo "ssl helper OK"
 
+      # Starts each engine for real against its (unofficial, free) service and
+      # reports the exit IP. Manual runs only, and it never fails the run: these
+      # services can be down or change without notice; the log is the answer.
+      - name: Live engine check (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          (cd opera-proxy && go build -o "$RUNNER_TEMP/opera-proxy" .)
+          (cd hola-proxy && go build -o "$RUNNER_TEMP/hola-proxy" .)
+          cd panel
+          REGIONHOP_LIVE=1 OPERA_BIN="$RUNNER_TEMP/opera-proxy" HOLA_BIN="$RUNNER_TEMP/hola-proxy" \
+            XRAY_BIN="$GITHUB_WORKSPACE/xray/amd64/xray" go test -v -count=1 -run TestLiveEngines ./...
+
       - name: Build psi-panel + ConsoleClient and pack per-architecture bundles
         run: |
           set -euo pipefail

@@ -360,8 +360,9 @@ const tgHelp = `❓ <b>Help</b>
 Use the buttons, or these commands:
 /menu — main menu
 /list — locations and their status
-/add — pick a region and add a location
-/add <i>name</i> <i>REGION</i> — e.g. <code>/add uk GB</code>
+/add — pick an engine and region and add a location
+/add <i>name</i> <i>REGION</i> — Psiphon, e.g. <code>/add uk GB</code>
+/add <i>name</i> warp · <i>name</i> opera EU · <i>name</i> hola GB
 /restart <i>name</i> — new IP for a location
 /on <i>name</i> · /stop <i>name</i>
 /test <i>name</i> — delay and exit IP
@@ -384,22 +385,31 @@ func (a *app) tgCommand(c *tgCtx, cmd string, args []string) {
 		c.sendBackup()
 	case "add":
 		if len(args) == 0 {
-			a.showRegionPicker(c)
+			a.showEnginePicker(c)
 			return
 		}
-		if len(args) < 2 {
-			c.show("Use: <code>/add name REGION</code>, like <code>/add uk GB</code>, or just /add to pick from a list.", nil)
+		name, engine, rest := args[0], enginePsiphon, args[1:]
+		if len(rest) > 0 {
+			if e, ok := findEngine(strings.ToLower(rest[0])); ok {
+				engine, rest = e.ID, rest[1:]
+			}
+		}
+		region := ""
+		if len(rest) > 0 {
+			region = strings.ToUpper(rest[0])
+			if region == "ANY" {
+				region = ""
+			}
+		} else if engine != engineWarp && !(engine == enginePsiphon && len(args) > 1) {
+			c.show("Use: <code>/add name REGION</code> (Psiphon, like <code>/add uk GB</code>), <code>/add name warp</code>, "+
+				"<code>/add name opera EU</code> or <code>/add name hola GB</code>. Or just /add to pick from buttons.", nil)
 			return
 		}
-		region := strings.ToUpper(args[1])
-		if region == "ANY" {
-			region = ""
-		}
-		if _, err := a.addLocation(args[0], region); err != nil {
+		if _, err := a.addLocationEngine(name, engine, region); err != nil {
 			c.show("❌ "+html.EscapeString(err.Error()), nil)
 			return
 		}
-		a.showDetail(c, args[0], "✅ Added and started. Connecting usually takes about a minute: press Refresh.")
+		a.showDetail(c, name, "✅ Added and started. Connecting usually takes about a minute: press Refresh.")
 	case "restart", "on", "stop", "test", "google", "remove":
 		if len(args) < 1 || !validName(args[0]) {
 			c.show("Give a location name, like <code>/"+cmd+" nl</code>. See /list.", nil)
@@ -433,13 +443,18 @@ func (a *app) tgCallback(c *tgCtx, id, data string) {
 		c.sendBackup()
 	case "a":
 		c.toast(id, "")
-		a.showRegionPicker(c)
+		a.showEnginePicker(c)
+	case "ae": // engine picked: its regions
+		c.toast(id, "")
+		a.showRegionPicker(c, arg)
 	case "ar": // region picked: confirm
 		c.toast(id, "")
-		a.showAddConfirm(c, arg)
-	case "ay": // region confirmed: add
+		eng, reg, _ := strings.Cut(arg, ":")
+		a.showAddConfirm(c, eng, reg)
+	case "ay": // confirmed: add
 		c.toast(id, "Adding…")
-		a.doAdd(c, arg)
+		eng, reg, _ := strings.Cut(arg, ":")
+		a.doAdd(c, eng, reg)
 	case "R":
 		c.toast(id, "")
 		a.showRestartAllConfirm(c)
@@ -495,7 +510,7 @@ func (a *app) tgAction(c *tgCtx, act, name string) {
 		go func() { a.showDetail(c, name, probeNote(mode, name)) }()
 	case "x":
 		t, _ := locationInfo(name)
-		c.show("🗑 <b>Remove "+tgFlag(t.Region)+" "+html.EscapeString(name)+"?</b>\nThis stops it and deletes the location.",
+		c.show("🗑 <b>Remove "+engineFlag(t.engine(), t.Region)+" "+html.EscapeString(name)+"?</b>\nThis stops it and deletes the location.",
 			tgKB([]tgBtn{{"🗑 Yes, remove", "X:" + name}, {"✖ Cancel", "d:" + name}}))
 	case "X":
 		a.removeLocation(name)
@@ -607,11 +622,11 @@ func (a *app) showList(c *tgCtx) {
 	var pair []tgBtn
 	for _, r := range rows {
 		t, _ := locationInfo(r.Name)
-		fmt.Fprintf(&sb, "\n%s %s <b>%s</b> · %s", statusIcon(r.StatusClass), tgFlag(t.Region), html.EscapeString(r.Name), html.EscapeString(r.Status))
+		fmt.Fprintf(&sb, "\n%s %s <b>%s</b> · %s", statusIcon(r.StatusClass), engineFlag(t.engine(), t.Region), html.EscapeString(r.Name), html.EscapeString(r.Status))
 		if r.ExitRegion != "" {
 			fmt.Fprintf(&sb, " · exit %s", html.EscapeString(r.ExitRegion))
 		}
-		pair = append(pair, tgBtn{statusIcon(r.StatusClass) + " " + tgFlag(t.Region) + " " + r.Name, "d:" + r.Name})
+		pair = append(pair, tgBtn{statusIcon(r.StatusClass) + " " + engineFlag(t.engine(), t.Region) + " " + r.Name, "d:" + r.Name})
 		if len(pair) == 2 {
 			kb = append(kb, pair)
 			pair = nil
@@ -638,12 +653,12 @@ func (a *app) showDetail(c *tgCtx, name, note string) {
 			cur = r
 		}
 	}
-	label := "Any region"
-	if t.Region != "" {
-		label = regionCodes[t.Region]
+	label := engineRegionLabel(t.engine(), t.Region)
+	if t.engine() == enginePsiphon && t.Region == "" {
+		label = "Any region"
 	}
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "%s <b>%s</b> · %s\n", tgFlag(t.Region), html.EscapeString(name), html.EscapeString(label))
+	fmt.Fprintf(&sb, "%s <b>%s</b> · %s · %s\n", engineFlag(t.engine(), t.Region), html.EscapeString(name), html.EscapeString(label), engineLabel(t.engine()))
 	fmt.Fprintf(&sb, "%s %s", statusIcon(cur.StatusClass), html.EscapeString(capFirst(cur.Status)))
 	if cur.ExitRegion != "" {
 		fmt.Fprintf(&sb, " · exit %s", html.EscapeString(cur.ExitRegion))
@@ -664,19 +679,47 @@ func (a *app) showDetail(c *tgCtx, name, note string) {
 	))
 }
 
-func (a *app) showRegionPicker(c *tgCtx) {
-	type reg struct{ code, label string }
-	var regs []reg
-	for code, label := range regionCodes {
-		if code != "" {
-			regs = append(regs, reg{code, label})
-		}
+func (a *app) showEnginePicker(c *tgCtx) {
+	var btns []tgBtn
+	for _, e := range engineList {
+		btns = append(btns, tgBtn{e.Label, "ae:" + e.ID})
 	}
-	sort.Slice(regs, func(i, j int) bool { return regs[i].label < regs[j].label })
-	kb := [][]tgBtn{{{"🌍 Any (Psiphon chooses)", "ar:ANY"}}}
+	c.show("➕ <b>Add a location</b>\nWhich kind?\n\n"+
+		"• <b>Psiphon</b>: pick any country\n"+
+		"• <b>WARP</b>: Cloudflare; the exit country is chosen by Cloudflare\n"+
+		"• <b>Opera</b>: Europe, Asia or the Americas\n"+
+		"• <b>Hola</b>: pick a country (unofficial)",
+		tgKB(btns[:2], btns[2:], []tgBtn{{"⬅ Menu", "m"}}))
+}
+
+func (a *app) showRegionPicker(c *tgCtx, engine string) {
+	e, ok := findEngine(engine)
+	if !ok {
+		a.showEnginePicker(c)
+		return
+	}
+	if e.ID == engineWarp { // nothing to choose
+		a.showAddConfirm(c, engineWarp, "")
+		return
+	}
+	var choices []regionChoice
+	if e.ID == enginePsiphon {
+		for code, label := range regionCodes {
+			if code != "" {
+				choices = append(choices, regionChoice{code, label})
+			}
+		}
+		sort.Slice(choices, func(i, j int) bool { return choices[i].Label < choices[j].Label })
+	} else {
+		choices = e.Regions
+	}
+	var kb [][]tgBtn
+	if e.ID == enginePsiphon {
+		kb = append(kb, []tgBtn{{"🌍 Any (Psiphon chooses)", "ar:psiphon:ANY"}})
+	}
 	var pair []tgBtn
-	for _, r := range regs {
-		pair = append(pair, tgBtn{tgFlag(r.code) + " " + r.label, "ar:" + r.code})
+	for _, r := range choices {
+		pair = append(pair, tgBtn{engineFlag(e.ID, r.Code) + " " + r.Label, "ar:" + e.ID + ":" + r.Code})
 		if len(pair) == 2 {
 			kb = append(kb, pair)
 			pair = nil
@@ -685,15 +728,22 @@ func (a *app) showRegionPicker(c *tgCtx) {
 	if len(pair) > 0 {
 		kb = append(kb, pair)
 	}
-	kb = append(kb, []tgBtn{{"⬅ Menu", "m"}})
-	c.show("➕ <b>Add a location</b>\nWhere should its exit IP be?", tgKB(kb...))
+	kb = append(kb, []tgBtn{{"⬅ Back", "a"}})
+	c.show("➕ <b>Add a "+e.Label+" location</b>\nWhere should its exit IP be?", tgKB(kb...))
 }
 
-// autoName picks a free location name from a region code: gb, gb-2, gb-3…
-func autoName(code string) string {
+// autoNameFor picks a free location name: gb, opera-eu, hola-gb, warp, then -2, -3...
+func autoNameFor(engine, code string) string {
 	base := strings.ToLower(code)
-	if code == "ANY" || code == "" {
-		base = "any"
+	switch engine {
+	case enginePsiphon:
+		if code == "" {
+			base = "any"
+		}
+	case engineWarp:
+		base = "warp"
+	default:
+		base = engine + "-" + base
 	}
 	name := base
 	for i := 2; i < 100; i++ {
@@ -705,37 +755,47 @@ func autoName(code string) string {
 	return name
 }
 
-func regionOf(arg string) (code string, ok bool) {
-	if arg == "ANY" {
+// regionOf reads the region from a button's data ("ANY" = Psiphon's "any").
+func regionOf(engine, arg string) (code string, ok bool) {
+	if engine == enginePsiphon && arg == "ANY" {
 		return "", true
 	}
-	_, ok = regionCodes[arg]
-	return arg, ok && arg != ""
+	return arg, engineRegionOK(engine, arg)
 }
 
-func (a *app) showAddConfirm(c *tgCtx, arg string) {
-	code, ok := regionOf(arg)
+func (a *app) showAddConfirm(c *tgCtx, engine, arg string) {
+	code, ok := regionOf(engine, arg)
 	if !ok {
-		a.showRegionPicker(c)
+		a.showEnginePicker(c)
 		return
 	}
-	label := "Any region"
-	if code != "" {
-		label = regionCodes[code]
+	label := engineRegionLabel(engine, code)
+	if engine == enginePsiphon && code == "" {
+		label = "Any region"
 	}
-	c.show(fmt.Sprintf("➕ <b>Add a location</b>\n%s <b>%s</b>\nName: <code>%s</code>\n\n<i>Want another name? Use /add name %s</i>",
-		tgFlag(code), html.EscapeString(label), autoName(arg), html.EscapeString(arg)),
-		tgKB([]tgBtn{{"✅ Add", "ay:" + arg}, {"✖ Cancel", "a"}}))
+	c.show(fmt.Sprintf("➕ <b>Add a location</b>\n%s <b>%s</b> · %s\nName: <code>%s</code>\n\n<i>Want another name? Use /add name %s</i>",
+		engineFlag(engine, code), html.EscapeString(label), engineLabel(engine), autoNameFor(engine, code), html.EscapeString(addHint(engine, arg))),
+		tgKB([]tgBtn{{"✅ Add", "ay:" + engine + ":" + arg}, {"✖ Cancel", "a"}}))
 }
 
-func (a *app) doAdd(c *tgCtx, arg string) {
-	code, ok := regionOf(arg)
+func addHint(engine, arg string) string {
+	switch engine {
+	case engineWarp:
+		return "warp"
+	case enginePsiphon:
+		return arg
+	}
+	return engine + " " + arg
+}
+
+func (a *app) doAdd(c *tgCtx, engine, arg string) {
+	code, ok := regionOf(engine, arg)
 	if !ok {
-		a.showRegionPicker(c)
+		a.showEnginePicker(c)
 		return
 	}
-	name := autoName(arg)
-	if _, err := a.addLocation(name, code); err != nil {
+	name := autoNameFor(engine, code)
+	if _, err := a.addLocationEngine(name, engine, code); err != nil {
 		c.show("❌ "+html.EscapeString(err.Error()), tgKB([]tgBtn{{"⬅ Menu", "m"}}))
 		return
 	}
@@ -785,7 +845,8 @@ func tgRegions() string {
 	for i, code := range codes {
 		parts[i] = tgFlag(code) + " <code>" + code + "</code> " + regionCodes[code]
 	}
-	return "🗺 <b>Region codes</b> (or <code>ANY</code>)\n" + strings.Join(parts, "\n")
+	return "🗺 <b>Psiphon region codes</b> (or <code>ANY</code>)\n" + strings.Join(parts, "\n") +
+		"\n\nOpera: <code>EU</code> <code>AS</code> <code>AM</code> · WARP: no region · Hola: pick from the /add buttons"
 }
 
 func (c *tgCtx) sendBackup() {

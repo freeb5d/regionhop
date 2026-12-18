@@ -304,3 +304,31 @@ func engineLabel(id string) string {
 	}
 	return id
 }
+
+// enginePick is what the add form needs to know about one engine.
+type enginePick struct {
+	Label    string      `json:"label"`
+	NoRegion bool        `json:"noRegion"`
+	Regions  []regionOpt `json:"regions"`
+}
+
+// enginePickerData maps each engine to its region choices; psiphon is the
+// usual country list (with "Any"), passed in already sorted.
+func enginePickerData(psiphon []regionOpt) map[string]enginePick {
+	out := map[string]enginePick{}
+	for _, e := range engineList {
+		p := enginePick{Label: e.Label}
+		switch {
+		case e.ID == enginePsiphon:
+			p.Regions = psiphon
+		case e.Regions != nil && len(e.Regions) == 0:
+			p.NoRegion = true
+		default:
+			for _, r := range e.Regions {
+				p.Regions = append(p.Regions, regionOpt{Code: r.Code, Label: r.Label})
+			}
+		}
+		out[e.ID] = p
+	}
+	return out
+}

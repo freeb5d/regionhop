@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"html/template"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -138,5 +140,35 @@ func TestLocationStatusForOtherEngines(t *testing.T) {
 	forgetEngineRun(tun.Name)
 	if s := locationStatus(tun, unitState{Active: "active", InvocationID: "run2"}); s.State != "connecting" {
 		t.Errorf("dead proxy: %+v", s)
+	}
+}
+
+// The dashboard's add form offers every engine, hands the browser each
+// engine's region list, and names the engine under each location.
+func TestDashboardRendersEngines(t *testing.T) {
+	for _, lang := range []string{"en", "fa", "ar", "ru", "zh"} {
+		r := httptest.NewRequest("GET", "/?lang="+lang, nil)
+		w := httptest.NewRecorder()
+		regions := []regionOpt{{Code: "", Label: "Any (no preference)"}, {Code: "NL", Label: "Netherlands"}}
+		enginesJSON, _ := json.Marshal(enginePickerData(regions))
+		data := withLang(r, map[string]any{
+			"Tunnels": []row{{Name: "eu1", Engine: "opera", EngineLabel: "Opera", Region: "Europe", SocksPort: 19001, Status: "active", StatusClass: "active"}},
+			"Regions": regions, "Engines": engineList, "EnginesJSON": template.JS(enginesJSON),
+			"CurrentVersion": "x", "CoreVersion": "", "LatestVersion": "", "UpdateAvailable": false,
+		})
+		if err := tmpl.ExecuteTemplate(w, "dashboard.html", data); err != nil {
+			t.Fatalf("%s: %v", lang, err)
+		}
+		body := w.Body.String()
+		for _, want := range []string{
+			`id="engine"`, `<option value="psiphon">Psiphon</option>`, `<option value="warp">WARP</option>`,
+			`<option value="opera">Opera</option>`, `<option value="hola">Hola</option>`,
+			`"warp":{"label":"WARP","noRegion":true`, `"Code":"AM","Label":"Americas"`, `"Code":"GB","Label":"United Kingdom"`,
+			`>Opera</div>`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: page lacks %s", lang, want)
+			}
+		}
 	}
 }

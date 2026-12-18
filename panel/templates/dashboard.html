@@ -41,6 +41,12 @@
             <input id="name" type="text" name="name" placeholder="{{t .Lang "add.name.placeholder"}}" required pattern="[a-z0-9][a-z0-9-]{1,30}">
           </div>
           <div class="field">
+            <label for="engine">{{t .Lang "add.engine"}}</label>
+            <select id="engine" name="engine">
+              {{range .Engines}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
+            </select>
+          </div>
+          <div class="field" id="region-field">
             <label for="region">{{t .Lang "add.region"}}</label>
             <select id="region" name="region">
               {{range .Regions}}<option value="{{.Code}}">{{.Label}}</option>{{end}}
@@ -49,6 +55,7 @@
           <button type="submit">{{t .Lang "add.submit"}}</button>
         </div>
       </form>
+      <div class="card-sub" id="engine-note" style="margin-bottom:.4rem"></div>
       <div class="card-sub">{{t .Lang "add.note"}}</div>
     </div>
 
@@ -74,7 +81,7 @@
         {{range .Tunnels}}
         <tr data-tunnel="{{.Name}}">
           <td>{{.Name}}</td>
-          <td class="mono">{{.Region}}</td>
+          <td class="mono">{{.Region}}<div class="note" style="font-size:0.75em">{{.EngineLabel}}</div></td>
           <td class="mono">127.0.0.1:{{.SocksPort}}</td>
           <td><span class="badge {{.StatusClass}}" data-role="status" data-status="{{.Status}}">{{t $lang (printf "status.%s" .Status)}}</span></td>
           <td title="{{.ExitRegion}}" data-role="exit">
@@ -108,6 +115,29 @@
   </div>
 </div>
 <script>
+// The add form: the engine decides which regions can be chosen (WARP has none).
+(function () {
+  var ENGINES = {{.EnginesJSON}};
+  var NOTES = { warp: {{t .Lang "add.engine.warp"}}, opera: {{t .Lang "add.engine.opera"}}, hola: {{t .Lang "add.engine.hola"}} };
+  var engine = document.getElementById("engine"), region = document.getElementById("region");
+  var field = document.getElementById("region-field"), note = document.getElementById("engine-note");
+  function sync() {
+    var e = ENGINES[engine.value] || ENGINES.psiphon;
+    field.hidden = !!e.noRegion;
+    region.disabled = !!e.noRegion;
+    region.innerHTML = "";
+    (e.regions || []).forEach(function (r) {
+      var o = document.createElement("option");
+      o.value = r.Code;
+      o.textContent = r.Label;
+      region.appendChild(o);
+    });
+    note.textContent = NOTES[engine.value] || "";
+  }
+  engine.addEventListener("change", sync);
+  sync();
+})();
+
 // Polls /tunnels-status and patches status badges + exit flags in place,
 // so a connecting -> active transition (or any status change) shows up
 // without the user having to reload the page.

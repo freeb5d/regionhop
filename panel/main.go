@@ -401,9 +401,12 @@ func (a *app) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(regions, func(i, j int) bool { return regions[i].Label < regions[j].Label })
 
 	latest, available, _, _ := updates.snapshot()
+	enginesJSON, _ := json.Marshal(enginePickerData(regions))
 	tmpl.ExecuteTemplate(w, "dashboard.html", withLang(r, map[string]any{
 		"Tunnels":         rows,
 		"Regions":         regions,
+		"Engines":         engineList,
+		"EnginesJSON":     template.JS(enginesJSON),
 		"CurrentVersion":  CurrentVersion,
 		"CoreVersion":     coreVersion(),
 		"LatestVersion":   latest,

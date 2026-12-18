@@ -175,11 +175,80 @@ func TestTelegramHelpRegionsAndPicker(t *testing.T) {
 		t.Fatal("regions list misses Brazil")
 	}
 
-	a.tgHandle(s, msg(1, "private", "/add", 0)) // no arguments: region picker with buttons
+	a.tgHandle(s, msg(1, "private", "/add", 0)) // no arguments: which engine, as buttons
 	r := f.byMethod("sendMessage")
 	kb := callbackData(r[len(r)-1])
-	if !contains(kb, "ar:BR") || !contains(kb, "ar:ANY") || !contains(kb, "m") {
-		t.Fatalf("picker buttons: %v", kb)
+	for _, want := range []string{"ae:psiphon", "ae:warp", "ae:opera", "ae:hola", "m"} {
+		if !contains(kb, want) {
+			t.Fatalf("engine picker lacks %s: %v", want, kb)
+		}
+	}
+
+	// Each engine then offers its own regions.
+	pick := func(data string) tgCall1 {
+		before := len(f.byMethod("editMessageText"))
+		a.tgHandle(s, tgUpdate{CallbackQuery: &tgCallback{ID: "c", From: tgUser{ID: 1}, Data: data,
+			Message: &tgMessage{MessageID: 9, Chat: tgChat{ID: 1, Type: "private"}}}})
+		ed := f.byMethod("editMessageText")
+		if len(ed) != before+1 {
+			t.Fatalf("%s: no screen drawn", data)
+		}
+		return ed[len(ed)-1]
+	}
+	for data, want := range map[string][]string{
+		"ae:psiphon": {"ar:psiphon:BR", "ar:psiphon:ANY", "a"},
+		"ae:opera":   {"ar:opera:EU", "ar:opera:AS", "ar:opera:AM"},
+		"ae:hola":    {"ar:hola:GB", "ar:hola:MX"},
+	} {
+		kb := callbackData(pick(data))
+		for _, w := range want {
+			if !contains(kb, w) {
+				t.Errorf("%s: lacks %s: %v", data, w, kb)
+			}
+		}
+	}
+	// WARP has no region: straight to the confirmation, named "warp".
+	w := pick("ae:warp")
+	if !strings.Contains(text(w), "<code>warp</code>") || !contains(callbackData(w), "ay:warp:") {
+		t.Errorf("warp confirm: %s %v", text(w), callbackData(w))
+	}
+	// Opera's "AM" is the Americas, with its own name.
+	o := pick("ar:opera:AM")
+	if !strings.Contains(text(o), "Americas") || !strings.Contains(text(o), "<code>opera-am</code>") || !contains(callbackData(o), "ay:opera:AM") {
+		t.Errorf("opera confirm: %s %v", text(o), callbackData(o))
+	}
+}
+
+// Typed /add forms: bad input is explained without touching the system.
+func TestTelegramAddCommandForms(t *testing.T) {
+	f := newFakeTelegram(t)
+	a := &app{}
+	say := func(cmd string) string {
+		before := len(f.byMethod("sendMessage"))
+		a.tgHandle(admin1(), msg(1, "private", cmd, 0))
+		r := f.byMethod("sendMessage")
+		if len(r) != before+1 {
+			t.Fatalf("%s: expected one reply", cmd)
+		}
+		return text(r[len(r)-1])
+	}
+	if got := say("/add x1 opera"); !strings.Contains(got, "Use:") { // an engine that needs a region
+		t.Errorf("opera without region: %s", got)
+	}
+	if got := say("/add x1"); !strings.Contains(got, "Use:") {
+		t.Errorf("name only: %s", got)
+	}
+	if got := say("/add Bad_Name warp"); !strings.Contains(got, "invalid name") {
+		t.Errorf("bad name: %s", got)
+	}
+	if got := say("/add ok-name opera NL"); !strings.Contains(got, "invalid region") {
+		t.Errorf("opera with a country: %s", got)
+	}
+	if got := say("/add ok-name warp NL"); !strings.Contains(got, "invalid region") {
+		t.Errorf("warp with a country: %s", got)
+	}
+	if got := say("/add ok-name hola"); !strings.Contains(got, "Use:") {
+		t.Errorf("hola without a country: %s", got)
 	}
 }
 
@@ -187,7 +256,7 @@ func TestTelegramHelpRegionsAndPicker(t *testing.T) {
 func TestTelegramCallbackEditsInPlace(t *testing.T) {
 	f := newFakeTelegram(t)
 	a := &app{}
-	cb := &tgCallback{ID: "cb1", From: tgUser{ID: 1}, Data: "ar:BR", Message: &tgMessage{MessageID: 77, Chat: tgChat{ID: 1, Type: "private"}}}
+	cb := &tgCallback{ID: "cb1", From: tgUser{ID: 1}, Data: "ar:psiphon:BR", Message: &tgMessage{MessageID: 77, Chat: tgChat{ID: 1, Type: "private"}}}
 	a.tgHandle(admin1(), tgUpdate{CallbackQuery: cb})
 
 	if len(f.byMethod("answerCallbackQuery")) != 1 {
@@ -197,7 +266,7 @@ func TestTelegramCallbackEditsInPlace(t *testing.T) {
 	if len(ed) != 1 || ed[0].Body["message_id"].(float64) != 77 {
 		t.Fatalf("edit: %+v", ed)
 	}
-	if !strings.Contains(text(ed[0]), "Brazil") || !strings.Contains(text(ed[0]), "<code>br</code>") || !contains(callbackData(ed[0]), "ay:BR") {
+	if !strings.Contains(text(ed[0]), "Brazil") || !strings.Contains(text(ed[0]), "<code>br</code>") || !contains(callbackData(ed[0]), "ay:psiphon:BR") {
 		t.Fatalf("confirm screen: %s %v", text(ed[0]), callbackData(ed[0]))
 	}
 	if len(f.byMethod("sendMessage")) != 0 {
