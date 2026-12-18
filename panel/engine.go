@@ -50,7 +50,7 @@ var engineList = []engineInfo{
 	{ID: enginePsiphon, Label: "Psiphon"},
 	{ID: engineWarp, Label: "WARP", Regions: []regionChoice{}},
 	{ID: engineOpera, Label: "Opera", Regions: operaRegions},
-	{ID: engineHola, Label: "Hola"},
+	{ID: engineHola, Label: "Hola", Regions: holaRegions},
 }
 
 func (t Tunnel) engine() string {
@@ -88,9 +88,6 @@ func engineRegionOK(engine, region string) bool {
 			}
 		}
 		return false
-	case e.ID == engineHola:
-		_, known := regionCodes[region]
-		return known && region != "" // Hola needs a country
 	}
 	_, known := regionCodes[region] // Psiphon: a country or "" (any)
 	return known
@@ -104,6 +101,13 @@ func engineRegionLabel(engine, region string) string {
 		return "Automatic"
 	case engineOpera:
 		for _, r := range operaRegions {
+			if r.Code == region {
+				return r.Label
+			}
+		}
+		return region
+	case engineHola:
+		for _, r := range holaRegions {
 			if r.Code == region {
 				return r.Label
 			}
@@ -137,17 +141,25 @@ func engineFlag(engine, region string) string {
 	return "🌍"
 }
 
+// validateLocation checks everything a location's command line is built from.
+func validateLocation(t Tunnel) error {
+	if !validName(t.Name) {
+		return fmt.Errorf("invalid location name %q", t.Name)
+	}
+	if t.SocksPort < 1024 || t.SocksPort > 65535 {
+		return fmt.Errorf("invalid SOCKS port %d", t.SocksPort)
+	}
+	if !engineRegionOK(t.engine(), t.Region) {
+		return fmt.Errorf("region %q is not valid for %s", t.Region, t.engine())
+	}
+	return nil
+}
+
 // engineCommand is the program and arguments that run a location. It is built
 // only from validated fields.
 func engineCommand(t Tunnel) (bin string, args []string, err error) {
-	if !validName(t.Name) {
-		return "", nil, fmt.Errorf("invalid location name %q", t.Name)
-	}
-	if t.SocksPort < 1024 || t.SocksPort > 65535 {
-		return "", nil, fmt.Errorf("invalid SOCKS port %d", t.SocksPort)
-	}
-	if !engineRegionOK(t.engine(), t.Region) {
-		return "", nil, fmt.Errorf("region %q is not valid for %s", t.Region, t.engine())
+	if err := validateLocation(t); err != nil {
+		return "", nil, err
 	}
 	listen := fmt.Sprintf("%s:%d", loopbackListen, t.SocksPort)
 	switch t.engine() {
@@ -155,6 +167,8 @@ func engineCommand(t Tunnel) (bin string, args []string, err error) {
 		return psiphonBinary, []string{"-config", configsDir + "/" + t.Name + ".json"}, nil
 	case engineOpera:
 		return operaBinary, []string{"-country", t.Region, "-bind-address", listen, "-socks-mode"}, nil
+	case engineWarp:
+		return warpBinary, []string{"run", "-c", dataDir + "/" + t.Name + "/xray.json"}, nil
 	}
 	return "", nil, fmt.Errorf("engine %q is not supported by this build", t.engine())
 }
@@ -173,9 +187,21 @@ func runLocation(name string) error {
 		if t.Name != name {
 			continue
 		}
+		if t.engine() == engineHola {
+			// Needs a SOCKS5 front for hola-proxy's HTTP proxy, so it is not a plain exec.
+			if err := validateLocation(t); err != nil {
+				return err
+			}
+			return runHola(t)
+		}
 		bin, args, err := engineCommand(t)
 		if err != nil {
 			return err
+		}
+		if t.engine() == engineWarp {
+			if err := prepareWarp(t); err != nil {
+				return err
+			}
 		}
 		return execReplace(bin, args)
 	}

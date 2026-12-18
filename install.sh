@@ -328,6 +328,10 @@ fix_prefix_ownership() {
   chmod 0755 "$PREFIX" "$PREFIX/core" "$PREFIX/panel" 2>/dev/null || true
   [[ -f "$PREFIX/core/ConsoleClient" ]] && { chown root:root "$PREFIX/core/ConsoleClient"; chmod 0755 "$PREFIX/core/ConsoleClient"; }
   [[ -f "$PREFIX/core/xray" ]] && { chown root:root "$PREFIX/core/xray"; chmod 0755 "$PREFIX/core/xray"; }
+  local eng
+  for eng in opera-proxy hola-proxy; do
+    [[ -f "$PREFIX/core/$eng" ]] && { chown root:root "$PREFIX/core/$eng"; chmod 0755 "$PREFIX/core/$eng"; }
+  done
   [[ -f "$PREFIX/panel/psi-panel" ]] && { chown root:root "$PREFIX/panel/psi-panel"; chmod 0755 "$PREFIX/panel/psi-panel"; }
   [[ -f "$PANEL_ENV" ]] && { chown root:root "$PANEL_ENV"; chmod 0600 "$PANEL_ENV"; }
   mkdir -p "$PREFIX/configs" "$PREFIX/data"
@@ -440,6 +444,12 @@ download_release_bundle() {
   if [[ -f "$tmp/xray" ]]; then
     install -m 0755 -o root -g root "$tmp/xray" "$PREFIX/core/xray"
   fi
+  # The Opera and Hola engines; bundles from before them just lack both, and
+  # the panel then says those engines need an update.
+  local eng
+  for eng in opera-proxy hola-proxy; do
+    [[ -f "$tmp/$eng" ]] && install -m 0755 -o root -g root "$tmp/$eng" "$PREFIX/core/$eng"
+  done
   rm -rf "$tmp"
 }
 
@@ -511,7 +521,9 @@ warn_port_conflicts() {
   local port name holder
   while IFS='|' read -r name port; do
     holder=$(ss -ltnp "sport = :$port" 2>/dev/null | tail -n +2 | head -1)
-    [[ -z "$holder" || "$holder" == *ConsoleClient* ]] && continue
+    case "$holder" in
+      ""|*ConsoleClient*|*'"opera-proxy"'*|*'"hola-proxy"'*|*'"xray",'*|*'"psi-panel"'*) continue ;;
+    esac
     echo "WARNING: location '$name' uses SOCKS port $port, but another program is already listening on it:" >&2
     echo "         $holder" >&2
     echo "         Remove and re-add that location in the panel to give it a free port." >&2
@@ -567,9 +579,10 @@ if [[ -f "$REGISTRY" ]]; then
     # reachable rather than blocking that program (see regionhop's
     # warn_port_conflicts, which tells the admin about the clash).
     holder=$(ss -ltnp "sport = :$port" 2>/dev/null | tail -n +2)
-    if [[ -n "$holder" && "$holder" != *ConsoleClient* ]]; then
-      continue
-    fi
+    case "$holder" in
+      ""|*ConsoleClient*|*'"opera-proxy"'*|*'"hola-proxy"'*|*'"xray",'*|*'"psi-panel"'*) ;;
+      *) continue ;;
+    esac
     iptables -A "$CHAIN" ! -i lo -p tcp --dport "$port" -j DROP
   done < <(grep -oP '"socks_port"\s*:\s*\K[0-9]+' "$REGISTRY")
 fi

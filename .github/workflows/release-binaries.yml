@@ -36,6 +36,23 @@ jobs:
           repository: Psiphon-Labs/psiphon-tunnel-core
           path: psiphon-tunnel-core
 
+      # The Opera and Hola engines run these two small unofficial open-source
+      # (MIT) clients. They are pinned to a reviewed commit, not "latest": their
+      # code runs on users' servers, so a new commit is taken only on purpose.
+      - name: Checkout opera-proxy (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: Alexey71/opera-proxy
+          ref: cb98a6d50f39dc6af13df446d6064aa083aefcf9 # v1.33.0
+          path: opera-proxy
+
+      - name: Checkout hola-proxy (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: snawoot-proxies-forks/hola-proxy
+          ref: 0da041d7844a9ed4b14a97c20dcafbb83583d493
+          path: hola-proxy
+
       - name: Fetch Xray-core (for the panel's V2Ray upstream mode)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -167,9 +184,16 @@ jobs:
             workdir=$(mktemp -d)
             (cd panel && go mod tidy && go build -ldflags "-X main.CurrentVersion=$VERSION" -o "$workdir/psi-panel" .)
             (cd psiphon-tunnel-core/ConsoleClient && go build -o "$workdir/ConsoleClient" .)
+            (cd opera-proxy && go build -trimpath -ldflags "-s -w" -o "$workdir/opera-proxy" .)
+            (cd hola-proxy && go build -trimpath -ldflags "-s -w" -o "$workdir/hola-proxy" .)
+            # The amd64 build runs on this runner: make sure both start.
+            if [[ "$name" == amd64 ]]; then
+              "$workdir/opera-proxy" -version
+              "$workdir/hola-proxy" -version
+            fi
             echo "$CORE_VERSION" > "$workdir/core-version.txt"
             cp "xray/$name/xray" "$workdir/xray"
-            tar -czf "dist/regionhop-linux-${name}.tar.gz" -C "$workdir" psi-panel ConsoleClient core-version.txt xray
+            tar -czf "dist/regionhop-linux-${name}.tar.gz" -C "$workdir" psi-panel ConsoleClient core-version.txt xray opera-proxy hola-proxy
             rm -rf "$workdir"
           done
 

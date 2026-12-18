@@ -28,6 +28,8 @@ func TestEngineCommand(t *testing.T) {
 		{"opera region must be one of its three", Tunnel{Name: "x1", Engine: "opera", Region: "NL", SocksPort: 19003}, "", "", "not valid for opera"},
 		{"opera AM is the Americas, and valid", Tunnel{Name: "am", Engine: "opera", Region: "AM", SocksPort: 19004},
 			operaBinary, "-country AM -bind-address 127.0.0.1:19004 -socks-mode", ""},
+		{"warp runs xray on its generated config", Tunnel{Name: "w2", Engine: "warp", Region: "", SocksPort: 19010},
+			warpBinary, "run -c " + dataDir + "/w2/xray.json", ""},
 		{"warp has no region", Tunnel{Name: "w1", Engine: "warp", Region: "NL", SocksPort: 19005}, "", "", "not valid for warp"},
 		{"hola needs a country", Tunnel{Name: "h1", Engine: "hola", Region: "", SocksPort: 19006}, "", "", "not valid for hola"},
 		{"unknown engine", Tunnel{Name: "e1", Engine: "evil", Region: "NL", SocksPort: 19007}, "", "", "not valid for evil"},
