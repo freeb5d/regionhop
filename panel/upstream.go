@@ -164,6 +164,9 @@ func (a *app) applyUpstream(s upstreamSettings) error {
 		return err
 	}
 	for _, t := range list {
+		if t.engine() != enginePsiphon {
+			continue // the upstream is a Psiphon setting; the other engines don't use it
+		}
 		if err := writeTunnelConfig(configsDir, dataDir, t, a.creds); err != nil {
 			return fmt.Errorf("%s: %w", t.Name, err)
 		}

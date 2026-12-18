@@ -6,7 +6,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-ExecStart=/opt/psi-panel/core/ConsoleClient -config /opt/psi-panel/configs/%i.json
+ExecStart=/opt/psi-panel/panel/psi-panel run-location %i
 Restart=always
 RestartSec=5
 User=psipanel

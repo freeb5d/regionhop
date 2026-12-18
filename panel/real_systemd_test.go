@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -125,6 +127,65 @@ func TestRealSystemdAutoRestart(t *testing.T) {
 		}
 		if after["arstopped"].Active == "active" {
 			t.Errorf("arstopped was started by the auto-restart: %+v", after["arstopped"])
+		}
+	}
+}
+
+// `psi-panel run-location <name>` is what every location's unit runs. With the
+// real binary on a real Linux box (CI, as root), it must exec the right engine
+// program with the right arguments, without needing panel.env.
+func TestRealSystemdRunLocation(t *testing.T) {
+	if os.Getenv("REGIONHOP_REAL_SYSTEMD") != "1" {
+		t.Skip("REGIONHOP_REAL_SYSTEMD not set")
+	}
+	if _, err := os.Stat(psiphonBinary); err == nil {
+		t.Skip("a real install is present; not touching it")
+	}
+	for _, d := range []string{coreDir, configsDir, dataDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := filepath.Join(t.TempDir(), "args")
+	fake := "#!/bin/sh\necho \"$0 $@\" > " + out + "\n"
+	for _, bin := range []string{psiphonBinary, operaBinary} {
+		if err := os.WriteFile(bin, []byte(fake), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Remove(bin)
+	}
+	reg := []Tunnel{
+		{Name: "citest-ps", Region: "NL", SocksPort: 19990},
+		{Name: "citest-op", Engine: "opera", Region: "EU", SocksPort: 19991},
+		{Name: "citest-bad", Engine: "opera", Region: "NL", SocksPort: 19992},
+	}
+	if err := saveRegistry(registryPath, reg); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(registryPath)
+
+	panel := filepath.Join(t.TempDir(), "psi-panel")
+	if b, err := exec.Command("go", "build", "-o", panel, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, b)
+	}
+	for name, want := range map[string]string{
+		"citest-ps": psiphonBinary + " -config " + configsDir + "/citest-ps.json",
+		"citest-op": operaBinary + " -country EU -bind-address 127.0.0.1:19991 -socks-mode",
+	} {
+		os.Remove(out)
+		cmd := exec.Command(panel, "run-location", name)
+		cmd.Env = []string{} // no panel.env, no PANEL_* variables
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, b)
+		}
+		got, _ := os.ReadFile(out)
+		if strings.TrimSpace(string(got)) != want {
+			t.Errorf("%s ran %q, want %q", name, strings.TrimSpace(string(got)), want)
+		}
+	}
+	for _, name := range []string{"citest-bad", "citest-missing", "../x"} {
+		if err := exec.Command(panel, "run-location", name).Run(); err == nil {
+			t.Errorf("run-location %s should fail", name)
 		}
 	}
 }

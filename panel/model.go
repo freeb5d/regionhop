@@ -10,7 +10,10 @@ import (
 
 // Tunnel is one location/region entry managed by the panel.
 type Tunnel struct {
-	Name      string `json:"name"`
+	Name string `json:"name"`
+	// Engine is empty for Psiphon (so older registries and backups stay valid),
+	// or "warp", "opera" or "hola". See engine.go.
+	Engine    string `json:"engine,omitempty"`
 	Region    string `json:"region"`
 	SocksPort int    `json:"socks_port"`
 }

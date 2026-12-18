@@ -132,6 +132,7 @@ func invalidateNoticeCache(name string) {
 	runCacheMu.Lock()
 	delete(runCache, name)
 	runCacheMu.Unlock()
+	forgetEngineRun(name)
 	invalidateRows()
 }
 

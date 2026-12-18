@@ -104,6 +104,15 @@ func main() {
 		return
 	}
 
+	// A location's unit runs `psi-panel run-location <name>`; it has no
+	// panel.env, so this must come before anything that needs the panel's setup.
+	if len(os.Args) == 3 && os.Args[1] == "run-location" {
+		if err := runLocation(os.Args[2]); err != nil {
+			log.Fatalf("run-location: %v", err)
+		}
+		return
+	}
+
 	listenAddr := envOr("PANEL_LISTEN", "127.0.0.1:8443")
 	adminHash := os.Getenv("PANEL_ADMIN_HASH")
 	secretHex := os.Getenv("PANEL_SESSION_SECRET")
@@ -278,6 +287,8 @@ type regionOpt struct {
 
 type row struct {
 	Name        string
+	Engine      string
+	EngineLabel string
 	Region      string
 	SocksPort   int
 	Status      string
@@ -348,7 +359,7 @@ func (a *app) computeRows() ([]row, error) {
 		go func(i int, t Tunnel) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			info := tunnelStatusInfo(t.Name, states[t.Name])
+			info := locationStatus(t, states[t.Name])
 			class := "unknown"
 			switch info.State {
 			case "active":
@@ -359,7 +370,8 @@ func (a *app) computeRows() ([]row, error) {
 				class = "inactive"
 			}
 			rows[i] = row{
-				Name: t.Name, Region: regionLabel(t.Region), SocksPort: t.SocksPort,
+				Name: t.Name, Region: engineRegionLabel(t.engine(), t.Region), SocksPort: t.SocksPort,
+				Engine: t.engine(), EngineLabel: engineLabel(t.engine()),
 				Status: info.State, StatusClass: class,
 				ExitRegion: exitRegionLabel(info.Region), ExitFlagURL: flagImageURL(info.Region),
 			}
@@ -459,7 +471,8 @@ func (a *app) handleAdd(w http.ResponseWriter, r *http.Request) {
 	limitBody(w, r, 64<<10)
 	name := strings.TrimSpace(r.FormValue("name"))
 	region := strings.TrimSpace(r.FormValue("region"))
-	if code, err := a.addLocation(name, region); err != nil {
+	engine := strings.TrimSpace(r.FormValue("engine"))
+	if code, err := a.addLocationEngine(name, engine, region); err != nil {
 		http.Error(w, err.Error(), code)
 		return
 	}
@@ -470,11 +483,25 @@ func (a *app) handleAdd(w http.ResponseWriter, r *http.Request) {
 // an error, the int is the HTTP status that fits it. Shared by the web form
 // and the Telegram bot.
 func (a *app) addLocation(name, region string) (int, error) {
+	return a.addLocationEngine(name, enginePsiphon, region)
+}
+
+// addLocationEngine is addLocation for a chosen engine ("" = Psiphon).
+func (a *app) addLocationEngine(name, engine, region string) (int, error) {
 	if !validName(name) {
 		return 400, fmt.Errorf("invalid name: use lowercase letters, digits, hyphens (2-31 chars)")
 	}
-	if _, ok := regionCodes[region]; !ok {
+	if _, ok := findEngine(engine); !ok {
+		return 400, fmt.Errorf("unknown engine")
+	}
+	if engine == "" {
+		engine = enginePsiphon
+	}
+	if !engineRegionOK(engine, region) {
 		return 400, fmt.Errorf("invalid region")
+	}
+	if !engineInstalled(engine) {
+		return 400, fmt.Errorf("the %s engine is not installed on this server: run psictl update", engineLabel(engine))
 	}
 
 	a.mu.Lock()
@@ -496,7 +523,13 @@ func (a *app) addLocation(name, region string) (int, error) {
 	}
 
 	t := Tunnel{Name: name, Region: region, SocksPort: port}
-	if err := writeTunnelConfig(configsDir, dataDir, t, a.creds); err != nil {
+	if engine != enginePsiphon {
+		t.Engine = engine
+		// These engines have no Psiphon config file, only a data directory.
+		if err := os.MkdirAll(filepath.Join(dataDir, name), 0o700); err != nil {
+			return 500, fmt.Errorf("failed creating data directory: %w", err)
+		}
+	} else if err := writeTunnelConfig(configsDir, dataDir, t, a.creds); err != nil {
 		return 500, fmt.Errorf("failed writing config: %w", err)
 	}
 	list = append(list, t)

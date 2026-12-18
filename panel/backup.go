@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -186,8 +188,17 @@ func (a *app) handleBackupImport(w http.ResponseWriter, r *http.Request) {
 			result.Skipped[t.Name] = "port unavailable"
 			continue
 		}
-		if err := writeTunnelConfig(configsDir, dataDir, t, a.creds); err != nil {
-			result.Skipped[t.Name] = "config: " + err.Error()
+		if _, ok := findEngine(t.Engine); !ok || !engineRegionOK(t.engine(), t.Region) || !engineInstalled(t.engine()) {
+			result.Skipped[t.Name] = "unknown or unavailable engine or region"
+			continue
+		}
+		if t.engine() == enginePsiphon {
+			if err := writeTunnelConfig(configsDir, dataDir, t, a.creds); err != nil {
+				result.Skipped[t.Name] = "config: " + err.Error()
+				continue
+			}
+		} else if err := os.MkdirAll(filepath.Join(dataDir, t.Name), 0o700); err != nil {
+			result.Skipped[t.Name] = "data directory: " + err.Error()
 			continue
 		}
 		list = append(list, t)
