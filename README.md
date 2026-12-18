@@ -144,11 +144,17 @@ Open the panel URL printed at the end of setup, sign in, and:
    shows the exit IP under it, looked up through that location's tunnel via
    `api.ipify.org` (with `checkip.amazonaws.com` as a fallback) — those
    services see only the exit address, never your own. The **Google** tab
-   instead checks whether Google serves Gemini to that exit IP: a green
-   **OK** or a red **Blocked** (hover it for the reason). *Blocked* means
-   Google answered with an error such as `403`, a CAPTCHA / `429`, a redirect
-   to somewhere unexpected, or a page that is not the Gemini app, or that
-   Google could not be reached at all.
+   instead checks whether Google serves Gemini to that exit IP, and tells
+   two kinds of "no" apart because they need different cures (hover the badge
+   for the reason Google gave):
+   - a green **OK**: the Gemini app was served;
+   - a red **Blocked**: *this IP* was refused. Google answered with an error
+     such as `403`, a CAPTCHA / `429`, a redirect to somewhere unexpected, or a
+     page that is not the Gemini app, or could not be reached at all. A
+     restart (new IP) can fix this;
+   - a red **Region not supported**: Google says Gemini is not offered in this
+     country ("isn't supported in your country" and similar). A new IP in the
+     same region won't help, so use another region.
 6. **Auto restart** (Settings page) restarts running locations on a
    schedule of 1 hour to 365 days — all of them, or only the ones you tick. It
    restarts one location at a time about 3 seconds apart, leaves stopped
@@ -160,7 +166,9 @@ Open the panel URL printed at the end of setup, sign in, and:
    to reconnect and runs the ticked checks; if one fails it restarts that
    location again, up to a "give up after N tries" limit (default 5, so a
    check that can never pass can't loop forever), then moves on to the next
-   location. Outcomes are logged (`psictl panel-logs`).
+   location. If Google says the whole region is not supported, it stops right
+   away instead of using up the remaining tries, since another IP in that
+   region can't help. Outcomes are logged (`psictl panel-logs`).
 
 ## Available regions
 

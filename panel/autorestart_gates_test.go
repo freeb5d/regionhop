@@ -218,3 +218,18 @@ func TestOldSettingsFileHasNoGates(t *testing.T) {
 		t.Errorf("a schedule saved before the gates existed must behave as before: %+v", s)
 	}
 }
+
+// A region Google doesn't serve Gemini in can't be fixed with a new IP, so the
+// loop stops at once instead of burning every try.
+func TestGeminiGeoStopsTheLoop(t *testing.T) {
+	f := &fake{}
+	d := f.deps()
+	d.gemini = func() geminiResult {
+		f.calls = append(f.calls, "gemini")
+		return geminiResult{Reached: true, Kind: "geo", Reason: `page says "not supported in your"`}
+	}
+	n, verdict := restartUntilGood(autoRestartSettings{Gemini: true, MaxTries: 5}, d)
+	if n != 1 || !strings.HasPrefix(verdict, "stopped: ") || !strings.Contains(verdict, "restarting won't help") {
+		t.Fatalf("n=%d verdict=%q", n, verdict)
+	}
+}

@@ -229,6 +229,8 @@
   var ipTitle = {{t .Lang "probe.ip"}};
   var googleOK = {{t .Lang "probe.google.ok"}};
   var googleBlocked = {{t .Lang "probe.google.blocked"}};
+  var googleGeo = {{t .Lang "probe.google.geo"}};
+  var googleGeoHint = {{t .Lang "probe.google.geo.hint"}};
 
   tabsEl.addEventListener("click", function (e) {
     var btn = e.target.closest("button[data-mode]");
@@ -252,13 +254,15 @@
       .then(function (r) { return r.json(); })
       .then(function (res) {
         if (m === "google") {
-          // Green OK / red Blocked; the reason Google gave is in the tooltip.
+          // Green OK / red Blocked (this IP: a restart can help) / red "region not
+          // supported" (restarting won't help); the reason Google gave is in the tooltip.
           latencyEl.textContent = "";
           var badge = document.createElement("span");
           var good = res.google === "ok";
+          var geo = res.google === "geo";
           badge.className = "badge " + (good ? "active" : "inactive");
-          badge.textContent = good ? googleOK : googleBlocked;
-          badge.title = res.detail || res.error || "";
+          badge.textContent = good ? googleOK : (geo ? googleGeo : googleBlocked);
+          badge.title = (res.detail || res.error || "") + (geo ? " — " + googleGeoHint : "");
           latencyEl.appendChild(badge);
         } else if (res.ok) {
           latencyEl.textContent = res.latencyMs + " ms";

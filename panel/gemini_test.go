@@ -191,3 +191,50 @@ func TestCheckGeminiWhenTheTitleIsBeyondTheReadWindow(t *testing.T) {
 		t.Errorf("a page without any marker in view must not count as OK: %+v", g)
 	}
 }
+
+// "This country isn't offered Gemini" and "this IP is blocked" need different
+// cures (another region vs. a new IP), so they are told apart.
+func TestClassifyGeminiKind(t *testing.T) {
+	u, _ := url.Parse("https://gemini.google.com/")
+	cases := []struct {
+		name     string
+		status   int
+		location string
+		body     string
+		kind     string
+	}{
+		{"normal page", 200, "", geminiOKPage, "ok"},
+		{"consent page still means served", 302, "https://consent.google.com/m?continue=x", "", "ok"},
+		// Google writes the apostrophe as U+2019 on its real page.
+		{"unsupported country, curly apostrophe", 200, "", "<title>Gemini</title>Gemini isn\u2019t currently supported in your country. Stay tuned!", "geo"},
+		{"unsupported country, plain apostrophe", 200, "", "<title>Gemini</title>Gemini isn't available in your region", "geo"},
+		{"user location is not supported", 200, "", "<title>x</title>Your user location is not supported for the API use.", "geo"},
+		{"unsupported country on a 403 page", 403, "", "<title>Gemini</title>not available in your country", "geo"},
+		{"redirect to the list of regions", 302, "https://gemini.google.com/faq#available-regions", "", "geo"},
+		{"captcha redirect", 302, "https://www.google.com/sorry/index?continue=x", "", "blocked"},
+		{"429", 429, "", "", "blocked"},
+		{"real 403 from a blocked exit", 403, "", gemini403Page, "blocked"},
+		{"unusual traffic", 200, "", "<title>Gemini</title>unusual traffic from your computer network", "blocked"},
+		{"not Gemini at all", 200, "", "<title>Welcome to nginx!</title>", "blocked"},
+	}
+	for _, c := range cases {
+		kind, why := classifyGeminiKind(c.status, u, c.location, "", c.body)
+		if kind != c.kind {
+			t.Errorf("%s: got %q (%s), want %q", c.name, kind, why, c.kind)
+		}
+	}
+}
+
+func TestProbeGoogleReportsGeo(t *testing.T) {
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "<title>Gemini</title>Gemini isn\u2019t supported in your country")
+	}))
+	defer web.Close()
+	socks := fakeSocks(t, map[string]string{"gem.test:80": web.Listener.Addr().String()})
+	withIPTargets(t, nil)
+	withGeminiURL(t, "http://gem.test/")
+	r := probeGoogle(socks)
+	if !r.OK || r.Google != "geo" || !strings.Contains(r.Detail, "supported in your") {
+		t.Fatalf("%+v", r)
+	}
+}

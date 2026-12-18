@@ -71,9 +71,13 @@ func restartUntilGood(s autoRestartSettings, d gateDeps) (restarts int, verdict 
 			verdict = "did not reconnect in time"
 			continue
 		}
-		ok, why := checkGates(s, before, d)
+		ok, why, final := checkGates(s, before, d)
 		if ok {
 			return restarts, ""
+		}
+		if final {
+			// No new IP can fix this, so don't burn the remaining tries.
+			return restarts, "stopped: " + why
 		}
 		verdict = why
 	}
@@ -81,15 +85,16 @@ func restartUntilGood(s autoRestartSettings, d gateDeps) (restarts int, verdict 
 }
 
 // checkGates runs the ticked checks, cheapest first.
-func checkGates(s autoRestartSettings, before string, d gateDeps) (bool, string) {
+// final is true when restarting again cannot help (the region itself is refused).
+func checkGates(s autoRestartSettings, before string, d gateDeps) (ok bool, why string, final bool) {
 	ip := ""
 	if s.MaxLatencyMs > 0 {
 		r := d.latency()
 		if !r.OK {
-			return false, "the real-delay test failed: " + r.Error
+			return false, "the real-delay test failed: " + r.Error, false
 		}
 		if r.LatencyMs > s.MaxLatencyMs {
-			return false, fmt.Sprintf("real delay %d ms is over %d ms", r.LatencyMs, s.MaxLatencyMs)
+			return false, fmt.Sprintf("real delay %d ms is over %d ms", r.LatencyMs, s.MaxLatencyMs), false
 		}
 		ip = r.IP
 	}
@@ -101,15 +106,18 @@ func checkGates(s autoRestartSettings, before string, d gateDeps) (bool, string)
 			ip = d.exitIP()
 		}
 		if ip != "" && ip == before {
-			return false, "the exit IP did not change (" + ip + ")"
+			return false, "the exit IP did not change (" + ip + ")", false
 		}
 	}
 	if s.Gemini {
 		if g := d.gemini(); !g.OK {
-			return false, "Gemini is blocked: " + g.Reason
+			if g.Kind == "geo" {
+				return false, "this region does not offer Gemini (" + g.Reason + "): choose another region, restarting won't help", true
+			}
+			return false, "Gemini is blocked: " + g.Reason, false
 		}
 	}
-	return true, ""
+	return true, "", false
 }
 
 func (a *app) realGateDeps(name, socksAddr string, s autoRestartSettings) gateDeps {
