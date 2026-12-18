@@ -4,8 +4,8 @@
 
 # regionhop
 
-**Multi-region Psiphon tunnel manager for a single Linux server.**
-Web panel + SSH CLI. SOCKS proxies stay local to the box — always.
+**Multi-region tunnel manager for a single Linux server: Psiphon, WARP, Opera and Hola exits.**
+Web panel, Telegram bot and SSH CLI. Every exit is a SOCKS5 proxy that stays local to the box — always.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/panel-Go-00ADD8)](panel)
@@ -41,19 +41,22 @@ Web panel + SSH CLI. SOCKS proxies stay local to the box — always.
 
 ## What it does
 
-regionhop runs several [`psiphon-tunnel-core`](https://github.com/psiphon-labs/psiphon-tunnel-core)
-instances on one server, each configured to exit through a different Psiphon
-region. Each instance exposes its own SOCKS5 proxy — bound to `127.0.0.1`
-only, so it is **never reachable from outside the box**. A small Go web panel
-lets you add, remove, start/stop, and watch logs for each region and see
-which one is actually connected; the same actions are available over SSH via
-a `psictl` command.
+regionhop runs several tunnels — *locations* — on one server, each leaving the
+internet through a different exit. The main engine is
+[`psiphon-tunnel-core`](https://github.com/psiphon-labs/psiphon-tunnel-core),
+where you pick the exit country; WARP, Opera and Hola are free extra engines
+that need no account (see [Exit engines](#exit-engines-psiphon-warp-opera-hola)).
+Whatever the engine, each location exposes its own SOCKS5 proxy — bound to
+`127.0.0.1` only, so it is **never reachable from outside the box**. A small Go
+web panel lets you add, remove, start/stop, and watch logs for each location
+and see which one is actually connected; the same actions are available over
+SSH via a `psictl` command, and from Telegram.
 
 - ⚡ **No Go install, one download** — the installer fetches one prebuilt file with everything already compiled (on `amd64`/`arm64`/`armv7`); nothing is built on your server, which matters a lot on slow or restricted networks where downloading a whole toolchain and compiling from source is the step most likely to fail
 - 🌍 **Multiple regions, one server** — spin up as many location tunnels as you want, each isolated in its own systemd unit
-- 🔒 **Local-only by design** — SOCKS ports are bound to loopback in the Psiphon config *and* blocked at the firewall as a second layer; nothing in the panel can expose them externally
+- 🔒 **Local-only by design** — every engine binds its SOCKS port to loopback *and* the port is blocked at the firewall as a second layer; nothing in the panel can expose them externally
 - 🖥 **Web panel** — bcrypt-hashed password, signed session cookies, login-attempt lockout, random listen port chosen at install time
-- 📡 **Real connection status** — the dashboard shows *connecting* vs. *active* based on the tunnel's own notices, plus the exit region and flag once it lands
+- 📡 **Real connection status** — the dashboard shows *connecting* vs. *active* (for Psiphon from the tunnel's own notices, for the other engines from a test connection through the proxy), plus the exit region and flag once it lands
 - 🕒 **Auto restart** — restart all your locations, or just the ones you pick, on a schedule you choose (every N hours, days or weeks) from the panel's Settings page, so connections don't go stale over days of uptime
 - 🌐 **Exit IP check** — the latency test also shows the address websites see for traffic through each location
 - 🔀 **Upstream proxy** — on servers whose network blocks Psiphon, send every tunnel through a SOCKS/HTTP proxy or a V2Ray link (VLESS/VMess/Trojan/Shadowsocks, run by a bundled Xray) first — see [Upstream](#upstream)
@@ -76,7 +79,7 @@ a `psictl` command.
   - Any derivative of the above with its package manager and systemd intact — e.g. Raspberry Pi OS (64-bit) on a Pi acting as the server
   - **Not supported:** distros without systemd (e.g. Alpine, which uses OpenRC) — the tunnel units, journal-based status/log reading, and sudoers-scoped `systemctl` control this project is built on all assume systemd is present
 - `amd64`, `arm64`, or `armv7` for the fast path (one prebuilt bundle, no Go needed at all); any other architecture falls back to installing Go and building both the panel and the core from source automatically — everything else in the install works the same either way
-- Your own Psiphon deployment config (see [Before you add a location](#before-you-add-a-location))
+- Your own Psiphon deployment config, only if you want Psiphon locations (see [Before you add a location](#before-you-add-a-location)); WARP, Opera and Hola need nothing
 
 ## Install
 
@@ -119,6 +122,10 @@ idempotent.
 
 ## Before you add a location
 
+**WARP, Opera and Hola locations need nothing from you** — add them straight
+away (see [Exit engines](#exit-engines-psiphon-warp-opera-hola)). For **Psiphon**
+locations:
+
 Psiphon requires a config (`PropagationChannelId`, `SponsorId`, and usually
 `RemoteServerListUrl`/signature public keys) issued to you by
 [Psiphon Inc.](https://psiphon.ca) as a registered partner — regionhop has no
@@ -137,10 +144,10 @@ overridden by what you paste — that's what keeps every SOCKS proxy bound to
 
 Open the panel URL printed at the end of setup, sign in, and:
 
-1. **Psiphon config** (top-right) — paste your deployment config once
-2. **Add location** — a name and a region; a SOCKS port is assigned automatically
-3. Watch the status badge go **connecting** → **active**, and the Exit
-   column fill in with the region Psiphon actually landed on
+1. **Psiphon config** (top-right) — paste your deployment config once (only needed for Psiphon locations)
+2. **Add location** — pick a **Type** (Psiphon, WARP, Opera or Hola), a name and a region (WARP has none); a SOCKS port is assigned automatically
+3. Watch the status badge go **connecting** → **active**, and, for Psiphon, the Exit
+   column fill in with the region it actually landed on
 4. **Restart** / **Stop** / **Remove** / **Logs** per location, as needed
 5. Use the ⚡ button (or **Test all**) to measure latency. The result also
    shows the exit IP under it, looked up through that location's tunnel via
@@ -452,8 +459,11 @@ On the server, everything lives under `/opt/psi-panel/`:
 ```
 /opt/psi-panel/
 ├── core/ConsoleClient       # built Psiphon tunnel-core binary
-├── configs/<name>.json      # one generated Psiphon config per location
-├── data/<name>/             # per-location Psiphon data dir
+├── core/xray                # Xray: V2Ray upstream, and the WARP engine
+├── core/opera-proxy         # Opera engine (pinned build)
+├── core/hola-proxy          # Hola engine (pinned build)
+├── configs/<name>.json      # one generated Psiphon config per Psiphon location
+├── data/<name>/             # per-location data dir (Psiphon data, WARP account)
 ├── data/tunnels.json        # panel's registry of locations
 ├── panel/psi-panel          # panel binary (downloaded or built)
 ├── panel/extra-config.json  # your pasted Psiphon deployment config
@@ -494,12 +504,21 @@ On the server, everything lives under `/opt/psi-panel/`:
   `systemctl {enable --now|disable --now|restart}` on each location's own
   unit by its exact name (enumerated explicitly, not a `psi-tunnel@*`
   wildcard — some `sudo` builds are compiled without wildcard support and
-  reject one outright), `systemctl restart psi-panel`, and executing two
-  fixed, root-owned scripts (no arguments, exact paths): `self-update.sh`
-  for the **Update now** button, and `refresh-sudoers.sh`, which
-  regenerates that same per-location allowlist whenever a location is
-  added or removed — nothing else on the box, and no open shell access, is
+  reject one outright), `systemctl restart psi-panel`, and executing three
+  fixed, root-owned scripts by exact path: `self-update.sh` for the
+  **Update now** button, `refresh-sudoers.sh`, which regenerates that same
+  per-location allowlist whenever a location is added or removed, and
+  `install-cert.sh`, which takes a certificate and a key file for the HTTPS
+  setting and accepts only a real certificate chain with a matching,
+  unencrypted key (it re-encodes what it copies, so it can't be used to read
+  other files). Nothing else on the box, and no open shell access, is
   reachable through it.
+- Every location's unit runs `psi-panel run-location <name>`, which reads the
+  location from the registry and builds the engine's command line itself from
+  validated fields (name, port range, a region from that engine's fixed list);
+  programs are only ever taken from the root-owned `core/` directory, never
+  from a file the panel can write. The Opera and Hola programs are built in the
+  release workflow from pinned commits.
 - Each location's own systemd service additionally runs with
   `NoNewPrivileges`, `ProtectSystem=strict`, and a scoped `ReadWritePaths`.
 

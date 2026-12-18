@@ -10,8 +10,8 @@
 
 <div align="center">
 
-**مدیریت چندین تونل چندمنطقه‌ای Psiphon روی یک سرور لینوکسی.**
-پنل وب + خط فرمان SSH. پراکسی‌های SOCKS همیشه فقط روی خود سرور باقی می‌مانند.
+**مدیر تونل چندمنطقه‌ای برای یک سرور لینوکس: خروجی‌های Psiphon، WARP، Opera و Hola.**
+پنل وب، ربات تلگرام و SSH CLI. هر خروجی یک پروکسی SOCKS5 است که همیشه فقط روی همان سرور در دسترس می‌ماند.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/panel-Go-00ADD8)](panel)
@@ -104,6 +104,8 @@ bash <(curl -Ls https://raw.githubusercontent.com/freeb5d/regionhop/master/insta
 > Psiphon را.
 
 ## پیش از افزودن یک لوکیشن
+
+**لوکیشن‌های WARP، Opera و Hola به هیچ چیزی از شما نیاز ندارند** و همان‌جا اضافه می‌شوند (بخش [موتورهای خروجی](#موتورهای-خروجی-psiphon-warp-opera-hola)). برای لوکیشن‌های **Psiphon** ادامهٔ این بخش لازم است:
 
 Psiphon به یک تنظیمات (`PropagationChannelId`، `SponsorId` و معمولاً
 `RemoteServerListUrl`/کلیدهای عمومی امضا) نیاز دارد که باید توسط

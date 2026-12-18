@@ -4,8 +4,8 @@
 
 # regionhop
 
-**Менеджер многорегиональных туннелей Psiphon для одного Linux-сервера.**
-Веб-панель + SSH CLI. SOCKS-прокси всегда остаются локальными.
+**Менеджер многорегиональных туннелей для одного Linux-сервера: выходы Psiphon, WARP, Opera и Hola.**
+Веб-панель, Telegram-бот и SSH CLI. Каждый выход — это SOCKS5-прокси, который всегда остаётся локальным.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/panel-Go-00ADD8)](panel)
@@ -97,6 +97,8 @@ bash <(curl -Ls https://raw.githubusercontent.com/freeb5d/regionhop/master/insta
 > и `psictl update` ставит именно этот архив, а не свежий исходный код Psiphon.
 
 ## Перед добавлением локации
+
+**Локациям WARP, Opera и Hola ничего от вас не нужно** — добавляйте их сразу (см. [Движки выхода](#движки-выхода-psiphon-warp-opera-hola)). Для локаций **Psiphon** ниже:
 
 Psiphon требует конфиг (`PropagationChannelId`, `SponsorId`, а обычно ещё
 `RemoteServerListUrl` и открытые ключи подписи), выданный вам

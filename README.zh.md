@@ -4,8 +4,8 @@
 
 # regionhop
 
-**单台 Linux 服务器上的多地区 Psiphon 隧道管理器。**
-Web 面板 + SSH 命令行。SOCKS 代理始终只在本机可访问。
+**单台 Linux 服务器上的多地区隧道管理器：Psiphon、WARP、Opera 和 Hola 出口。**
+Web 面板、Telegram 机器人和 SSH 命令行。每个出口都是一个始终只在本机可访问的 SOCKS5 代理。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/panel-Go-00ADD8)](panel)
@@ -91,6 +91,8 @@ shell 命令，不是在菜单里输入的内容——菜单只接受数字。�
 > 始终安装这个固定的整合包，而不是去拉取 Psiphon 的最新源码。
 
 ## 添加线路前需要做的事
+
+**WARP、Opera 和 Hola 线路无需你准备任何东西**，直接添加即可（见[出口引擎](#出口引擎psiphonwarpoperahola)）。下面是 **Psiphon** 线路需要的：
 
 Psiphon 需要一份由 [Psiphon Inc.](https://psiphon.ca) 作为注册合作伙伴
 颁发给你的配置（`PropagationChannelId`、`SponsorId`，通常还包括
