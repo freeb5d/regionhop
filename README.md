@@ -12,7 +12,7 @@ Web panel, Telegram bot and SSH CLI. Every exit is a SOCKS5 proxy that stays loc
 [![Platform](https://img.shields.io/badge/platform-Debian%2FUbuntu%2FFedora%2FArch%20(systemd)-informational)](install.sh)
 [![Release](https://img.shields.io/github/v/release/freeb5d/regionhop)](https://github.com/freeb5d/regionhop/releases/latest)
 
-![Dashboard](docs/screenshots/dashboard.png)
+<p align="center"><a href="docs/screenshots/dashboard.png"><img src="docs/screenshots/dashboard.png" width="340" alt="Dashboard"></a></p>
 
 </div>
 
@@ -157,7 +157,7 @@ Open the panel URL printed at the end of setup, sign in, and:
    two kinds of "no" apart because they need different cures (hover the badge
    for the reason Google gave):
 
-   ![The Google tab: OK, Blocked and Region not supported](docs/screenshots/dashboard-google.png)
+   <p align="center"><a href="docs/screenshots/dashboard-google.png"><img src="docs/screenshots/dashboard-google.png" width="340" alt="The Google tab: OK, Blocked and Region not supported"></a></p>
 
    - a green **OK**: the Gemini app was served;
    - a red **Blocked**: *this IP* was refused. Google answered with an error
@@ -182,7 +182,7 @@ Open the panel URL printed at the end of setup, sign in, and:
    away instead of using up the remaining tries, since another IP in that
    region can't help. Outcomes are logged (`psictl panel-logs`).
 
-   ![Auto restart on the Settings page](docs/screenshots/settings-autorestart.png)
+   <p align="center"><a href="docs/screenshots/settings-autorestart.png"><img src="docs/screenshots/settings-autorestart.png" width="340" alt="Auto restart on the Settings page"></a></p>
 
 ## Available regions
 
@@ -356,7 +356,7 @@ it, and the panel re-syncs when it starts. Only outbounds with the
 changed (saving in 3x-ui restarts its Xray). The token is stored on the
 server in `/opt/psi-panel/data/xui.json` (mode 0600) and never shown again.
 
-![The 3x-ui card on the Settings page](docs/screenshots/settings-3xui.png)
+<p align="center"><a href="docs/screenshots/settings-3xui.png"><img src="docs/screenshots/settings-3xui.png" width="340" alt="The 3x-ui card on the Settings page"></a></p>
 
 If your 3x-ui uses HTTPS but you typed an `http://` address, regionhop follows
 3x-ui's redirect and switches to the `https://` address by itself. If the
@@ -371,7 +371,7 @@ and `/root/cert/example.com/privkey.pem`, tick *Enable SSL* and save. If you
 also connected 3x-ui (see above), **Fill from 3x-ui** reads those two paths from
 its settings for you.
 
-![The SSL (HTTPS) card on the Settings page](docs/screenshots/settings-ssl.png)
+<p align="center"><a href="docs/screenshots/settings-ssl.png"><img src="docs/screenshots/settings-ssl.png" width="340" alt="The SSL (HTTPS) card on the Settings page"></a></p>
 
 The files are checked (a real certificate, an unencrypted key that matches it,
 not expired), copied into the panel's data folder by a small root helper, and
@@ -393,7 +393,7 @@ Manage the panel from Telegram, with buttons.
    each admin a hello message. If an admin never opened the bot, press **Start**
    in it first.
 
-![The Telegram bot card on the Settings page](docs/screenshots/settings-telegram.png)
+<p align="center"><a href="docs/screenshots/settings-telegram.png"><img src="docs/screenshots/settings-telegram.png" width="340" alt="The Telegram bot card on the Settings page"></a></p>
 
 What you can do in the bot:
 
