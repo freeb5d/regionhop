@@ -27,6 +27,7 @@ Web panel + SSH CLI. SOCKS proxies stay local to the box — always.
 - [Using it](#using-it)
 - [Available regions](#available-regions)
 - [Exit region](#exit-region)
+- [Exit engines: Psiphon, WARP, Opera, Hola](#exit-engines-psiphon-warp-opera-hola)
 - [Upstream](#upstream)
 - [Connect it to 3x-ui](#connect-it-to-3x-ui)
 - [HTTPS for the panel](#https-for-the-panel)
@@ -59,6 +60,7 @@ a `psictl` command.
 - 🤖 **Telegram bot** — manage the panel from Telegram with buttons: add a location, restart, test, remove, get the backup
 - 🔗 **3x-ui integration** — every location is added to your 3x-ui panel as a SOCKS outbound, automatically
 - 🔐 **HTTPS for the panel** — use a certificate you already have (typed in, or read from 3x-ui)
+- 🧩 **More exits than Psiphon** — WARP, Opera and Hola run as extra "engines", chosen per location, all as the same local SOCKS5 proxy
 - ⌨️ **SSH-side control** — `psictl list|start|stop|restart|logs` for anyone who prefers the terminal
 - ⚙️ **systemd-native** — every tunnel and the panel itself are ordinary systemd services: `systemctl status`, `journalctl`, auto-restart on failure, all work as expected
 - 🔄 **Self-updating** — one command pulls the latest release and restarts the panel; the dashboard tells you when one's available
@@ -237,6 +239,38 @@ Once a location shows **active**, the dashboard's Exit column shows the
 Psiphon server region it actually landed on, with a flag. This comes from
 `psiphon-tunnel-core`'s own `ConnectedServerRegion` notice in the journal —
 no outbound requests, no third-party service involved.
+
+## Exit engines: Psiphon, WARP, Opera, Hola
+
+Every location is run by an **engine**, chosen when you add it (in the panel's
+*Type* list, or in the Telegram bot). All of them end up the same way, as a
+SOCKS5 proxy on `127.0.0.1:<port>`, so testing, the firewall rules, auto restart,
+the 3x-ui outbounds, backups and the bot work identically.
+
+| Engine | Free, no sign-up | Choose the exit | Notes |
+|---|---|---|---|
+| **Psiphon** (default) | needs your own Psiphon config | any country from the list, or *Any* | the original engine |
+| **WARP** | yes: a free anonymous Cloudflare account is created for you | **no**: Cloudflare serves the exit near your server | a restart creates a new account, which usually means a new IP |
+| **Opera** | yes: Opera's free browser VPN | only **Europe, Asia or the Americas** (not countries) | HTTPS proxies of datacenter IPs, TCP only |
+| **Hola** | yes: the Hola extension's free proxies | 40+ countries | datacenter IPs, unofficial |
+
+Things to know before you rely on the last three:
+
+- **They are unofficial.** WARP, Opera and Hola have no public API for this; the
+  engines use the same calls their own apps make. They can stop working, or
+  change, without notice. The panel then shows the location as *connecting* and
+  `psictl logs <name>` shows why. Psiphon is the dependable one.
+- **Exits that are datacenter IPs are blocked more often** by sites such as
+  Google. Use the **Google** test tab on the location to see.
+- **New IP:** *Restart*, the Telegram *New IP* button and auto restart give a new
+  IP for WARP by registering a fresh account; for Opera and Hola the client
+  picks a proxy again. The Upstream setting applies to Psiphon only.
+- The Opera and Hola programs ([opera-proxy](https://github.com/Alexey71/opera-proxy)
+  and [hola-proxy](https://github.com/snawoot-proxies-forks/hola-proxy), both MIT)
+  are built in the release workflow from a **pinned** commit, not the latest, and
+  installed by `psictl update`. Locations of the new kinds need a server that has
+  been updated to this version; a backup that contains them is restored only on
+  such a server.
 
 ## Upstream
 

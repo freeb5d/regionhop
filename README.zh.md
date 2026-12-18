@@ -25,6 +25,7 @@ Web 面板 + SSH 命令行。SOCKS 代理始终只在本机可访问。
 - [使用方法](#使用方法)
 - [可用地区](#可用地区)
 - [出口地区](#出口地区)
+- [出口引擎：Psiphon、WARP、Opera、Hola](#出口引擎psiphonwarpoperahola)
 - [Upstream](#upstream)
 - [Telegram 机器人](#telegram-机器人)
 - [通过 SSH 管理](#通过-ssh-管理)
@@ -50,6 +51,7 @@ SOCKS5 代理——仅绑定在 `127.0.0.1`，因此**永远无法从服务器�
 - 📡 **真实连接状态** — 面板依据隧道自身发出的通知区分 *connecting*（连接中）与 *active*（已连接），连接成功后还会显示出口地区和对应国旗
 - 🔀 **上游代理** — 在本机网络屏蔽 Psiphon 的服务器上，让所有隧道先经过 SOCKS/HTTP 代理或 V2Ray 链接（VLESS/VMess/Trojan/Shadowsocks，由内置的 Xray 运行）——见 [Upstream](#upstream)
 - 🤖 **Telegram 机器人** — 用按钮在 Telegram 里管理面板：添加线路、重启、测试、删除、获取备份
+- 🧩 **不止 Psiphon** — WARP、Opera 和 Hola 作为额外的“引擎”，可按线路选择，最终都是同样的本地 SOCKS5 代理
 - ⌨️ **SSH 端控制** — 喜欢命令行的话可以用 `psictl list|start|stop|restart|logs`
 - ⚙️ **完全基于 systemd** — 每条隧道以及面板本身都是普通的 systemd 服务：`systemctl status`、`journalctl`、失败自动重启,一应俱全
 - 🔄 **自我更新** — 一条命令即可拉取最新版本并重启面板；有新版本时面板会自动提示
@@ -178,6 +180,24 @@ Psiphon 只能指定出口国家，不能指定具体城市。
 的服务器地区及对应国旗。这个信息来自 `psiphon-tunnel-core` 自身在日志中
 发出的 `ConnectedServerRegion` 通知——不发起任何外部请求，不涉及任何第
 三方服务。
+
+## 出口引擎：Psiphon、WARP、Opera、Hola
+
+每条线路由一个**引擎**运行，添加时选择（在面板的 *Type* 列表里，或在 Telegram 机器人里）。它们最终都是 `127.0.0.1:<port>` 上的 SOCKS5 代理，所以测试、防火墙规则、自动重启、3x-ui 出站、备份和机器人对它们都一样适用。
+
+| 引擎 | 免费、无需注册 | 能否选择出口 | 说明 |
+|---|---|---|---|
+| **Psiphon**（默认） | 需要你自己的 Psiphon 配置 | 列表中的任一国家，或 *Any* | 原有引擎 |
+| **WARP** | 是：自动为你创建免费匿名 Cloudflare 账号 | **不能**：由 Cloudflare 在你服务器附近提供出口 | 重启会创建新账号，通常意味着新 IP |
+| **Opera** | 是：Opera 浏览器的免费 VPN | 只有**欧洲、亚洲、美洲**（不是国家） | 数据中心 IP 的 HTTPS 代理，仅 TCP |
+| **Hola** | 是：Hola 扩展的免费代理 | 40 多个国家 | 数据中心 IP，非官方 |
+
+依赖后三者之前请注意：
+
+- **它们都是非官方的。** WARP、Opera、Hola 没有为此提供公开 API，引擎使用的是它们自家应用所用的调用，可能随时失效或改变。这时线路会一直显示 *connecting*，`psictl logs <name>` 会显示原因。Psiphon 最可靠。
+- **数据中心 IP 的出口**更容易被 Google 等网站屏蔽。用线路上的 **Google** 测试页签查看。
+- **换新 IP：** *Restart*、机器人里的 *New IP* 按钮和自动重启，对 WARP 会通过注册新账号换 IP；对 Opera 和 Hola 则由客户端重新选择代理。Upstream 设置只对 Psiphon 有效。
+- Opera 和 Hola 程序（[opera-proxy](https://github.com/Alexey71/opera-proxy) 与 [hola-proxy](https://github.com/snawoot-proxies-forks/hola-proxy)，均为 MIT）在发布工作流中从**固定的**提交构建，而不是最新提交，并由 `psictl update` 安装。这些新类型的线路需要已更新到此版本的服务器。
 
 ## Upstream
 
