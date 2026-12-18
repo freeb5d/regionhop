@@ -35,6 +35,12 @@ func TestLiveEngines(t *testing.T) {
 		if ip == "" {
 			t.Errorf("traffic flows but the exit IP could not be read")
 		}
+		// The dashboard's flag comes from this.
+		cc := fetchExitCountry(addr)
+		t.Logf("exit country (Cloudflare trace): %q", cc)
+		if cc == "" {
+			t.Errorf("the exit country could not be read, so the dashboard would show no flag")
+		}
 	}
 	freePort := func() string {
 		p, err := freeLoopbackPort()

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestEngineCommand(t *testing.T) {
@@ -170,5 +171,101 @@ func TestDashboardRendersEngines(t *testing.T) {
 				t.Errorf("%s: page lacks %s", lang, want)
 			}
 		}
+	}
+}
+
+func withTraceURL(t *testing.T, u string) {
+	old := countryTraceURL
+	countryTraceURL = u
+	t.Cleanup(func() { countryTraceURL = old })
+}
+
+func traceServer(t *testing.T, body string) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/cdn-cgi/trace" {
+			w.WriteHeader(404)
+			return
+		}
+		w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// The exit country comes from Cloudflare's trace page, read through the
+// location's own proxy.
+func TestFetchExitCountry(t *testing.T) {
+	srv := traceServer(t, "fl=1\nip=203.0.113.9\nloc=nl\ncolo=AMS\nwarp=off\n")
+	socks := fakeSocks(t, map[string]string{"trace.test:80": srv.Listener.Addr().String()})
+	withTraceURL(t, "http://trace.test/cdn-cgi/trace")
+	if got := fetchExitCountry(socks); got != "NL" {
+		t.Errorf("country = %q", got)
+	}
+	withTraceURL(t, "http://trace.test/nothing") // not the trace page
+	if got := fetchExitCountry(socks); got != "" {
+		t.Errorf("unreadable page gave %q", got)
+	}
+	withTraceURL(t, "http://trace.test/cdn-cgi/trace")
+	if got := fetchExitCountry("127.0.0.1:1"); got != "" { // nothing listens
+		t.Errorf("dead proxy gave %q", got)
+	}
+	bad := traceServer(t, "loc=XYZ\nloc=\n")
+	socks2 := fakeSocks(t, map[string]string{"trace.test:80": bad.Listener.Addr().String()})
+	if got := fetchExitCountry(socks2); got != "" {
+		t.Errorf("a malformed country gave %q", got)
+	}
+}
+
+// Hola: the flag is there at once (the country that was picked), then the real
+// exit country from the trace replaces it. Opera and WARP show it once known.
+func TestEngineExitCountryOnTheDashboard(t *testing.T) {
+	trace := traceServer(t, "ip=203.0.113.9\nloc=DE\n")
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer web.Close()
+	socks := fakeSocks(t, map[string]string{
+		"example.com:443": web.Listener.Addr().String(),
+		"trace.test:80":   trace.Listener.Addr().String(),
+	})
+	withTraceURL(t, "http://trace.test/cdn-cgi/trace")
+	_, p, _ := net.SplitHostPort(socks)
+	port, _ := strconv.Atoi(p)
+
+	wait := func(tun Tunnel, id, want string) tunnelInfo {
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			engineRunMu.Lock()
+			if e, ok := engineRunCache[tun.Name]; ok {
+				e.at = time.Time{} // force a fresh read
+				engineRunCache[tun.Name] = e
+			}
+			engineRunMu.Unlock()
+			info := locationStatus(tun, unitState{Active: "active", InvocationID: id})
+			if info.Region == want || time.Now().After(deadline) {
+				return info
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+
+	hola := Tunnel{Name: "hflag", Engine: "hola", Region: "GB", SocksPort: port}
+	defer forgetEngineRun(hola.Name)
+	if first := locationStatus(hola, unitState{Active: "active", InvocationID: "r1"}); first.State != "active" || first.Region != "GB" {
+		t.Errorf("hola before the lookup: %+v (the picked country must show at once)", first)
+	}
+	if got := wait(hola, "r1", "DE"); got.Region != "DE" {
+		t.Errorf("hola after the lookup: %+v (the real country replaces the picked one)", got)
+	}
+	// A restart is a new run: asked-for country again until the trace answers.
+	if again := locationStatus(hola, unitState{Active: "active", InvocationID: "r2"}); again.Region != "GB" && again.Region != "DE" {
+		t.Errorf("hola after a restart: %+v", again)
+	}
+
+	opera := Tunnel{Name: "oflag", Engine: "opera", Region: "EU", SocksPort: port}
+	defer forgetEngineRun(opera.Name)
+	if first := locationStatus(opera, unitState{Active: "active", InvocationID: "r1"}); first.Region != "" {
+		t.Errorf("opera has no country before the lookup: %+v", first)
+	}
+	if got := wait(opera, "r1", "DE"); got.Region != "DE" {
+		t.Errorf("opera after the lookup: %+v", got)
 	}
 }

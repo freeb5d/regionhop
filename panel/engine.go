@@ -1,8 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -210,13 +216,18 @@ func runLocation(name string) error {
 
 // ---- status for engines that don't report Psiphon notices ----
 
-// Only Psiphon prints the notices the status is normally read from. For the
-// others a location counts as active once a connection through its proxy
-// works; that is cached per run of the unit, briefly while it is still
-// connecting and longer once it is up, because the dashboard polls.
+// Only Psiphon prints the notices the status (and the exit country) is normally
+// read from. For the others a location counts as active once a connection
+// through its proxy works, and its exit country is read from Cloudflare's trace
+// page through that same proxy. Both are cached per run of the unit: the state
+// briefly while it is still connecting and longer once it is up, the country
+// for the whole run once found, because the dashboard polls.
 type engineRun struct {
 	invocationID string
 	state        string
+	region       string // exit country (2 letters), "" if not known yet
+	regionFound  bool   // region came from the trace, not from what was asked for
+	lookingUp    bool
 	at           time.Time
 }
 
@@ -230,29 +241,103 @@ const (
 	engineTTLActive     = 60 * time.Second
 )
 
-func engineRunState(t Tunnel, invocationID string) string {
+// A variable so tests can point it at a local server.
+var countryTraceURL = "https://www.cloudflare.com/cdn-cgi/trace"
+
+// fetchExitCountry asks Cloudflare's trace page, through the location's own
+// proxy, which country the traffic leaves from ("loc=NL"). "" if it can't tell.
+func fetchExitCountry(socksAddr string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	tr := &http.Transport{
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+			host, portStr, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			port, err := strconv.Atoi(portStr)
+			if err != nil {
+				return nil, err
+			}
+			return socks5Connect(ctx, socksAddr, host, port)
+		},
+		DisableKeepAlives: true,
+	}
+	defer tr.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, "GET", countryTraceURL, nil)
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("User-Agent", browserUA)
+	resp, err := (&http.Client{Transport: tr}).Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	for _, line := range strings.Split(string(body), "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok && k == "loc" {
+			if v = strings.ToUpper(v); validRegionCode(v) {
+				return v
+			}
+		}
+	}
+	return ""
+}
+
+// engineRunState returns the location's state and exit country.
+func engineRunState(t Tunnel, invocationID string) (state, region string) {
 	engineRunMu.Lock()
 	e, ok := engineRunCache[t.Name]
-	if ok && e.invocationID == invocationID {
+	same := ok && e.invocationID == invocationID
+	if same {
 		ttl := engineTTLConnecting
 		if e.state == "active" {
 			ttl = engineTTLActive
 		}
 		if time.Since(e.at) < ttl {
 			engineRunMu.Unlock()
-			return e.state
+			return e.state, e.region
 		}
+	}
+	prev := engineRun{}
+	if same {
+		prev = e
 	}
 	engineRunMu.Unlock()
 
-	state := "connecting"
-	if probeTCP(fmt.Sprintf("%s:%d", loopbackListen, t.SocksPort)).OK {
+	addr := fmt.Sprintf("%s:%d", loopbackListen, t.SocksPort)
+	state = "connecting"
+	if probeTCP(addr).OK {
 		state = "active"
 	}
+	region = prev.region
+	if region == "" && t.engine() == engineHola {
+		region = t.Region // the country asked for, until Cloudflare says where it really is
+	}
+	lookup := state == "active" && !prev.regionFound && !prev.lookingUp
 	engineRunMu.Lock()
-	engineRunCache[t.Name] = engineRun{invocationID: invocationID, state: state, at: time.Now()}
+	engineRunCache[t.Name] = engineRun{invocationID: invocationID, state: state, region: region,
+		regionFound: prev.regionFound, lookingUp: prev.lookingUp || lookup, at: time.Now()}
 	engineRunMu.Unlock()
-	return state
+
+	if lookup {
+		go func() {
+			cc := fetchExitCountry(addr)
+			engineRunMu.Lock()
+			defer engineRunMu.Unlock()
+			cur, ok := engineRunCache[t.Name]
+			if !ok || cur.invocationID != invocationID {
+				return // the unit was restarted or removed meanwhile
+			}
+			cur.lookingUp = false
+			if cc != "" {
+				cur.region, cur.regionFound = cc, true
+			}
+			engineRunCache[t.Name] = cur
+		}()
+	}
+	return state, region
 }
 
 func forgetEngineRun(name string) {
@@ -270,7 +355,8 @@ func locationStatus(t Tunnel, st unitState) tunnelInfo {
 	case "":
 		return tunnelInfo{State: "unknown"}
 	case "active":
-		return tunnelInfo{State: engineRunState(t, st.InvocationID)}
+		state, region := engineRunState(t, st.InvocationID)
+		return tunnelInfo{State: state, Region: region}
 	}
 	return tunnelInfo{State: st.Active}
 }
