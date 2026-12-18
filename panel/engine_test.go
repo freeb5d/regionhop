@@ -175,9 +175,13 @@ func TestDashboardRendersEngines(t *testing.T) {
 }
 
 func withTraceURL(t *testing.T, u string) {
-	old := countryTraceURL
-	countryTraceURL = u
-	t.Cleanup(func() { countryTraceURL = old })
+	withLookups(t, countryLookup{u, parseCountryTrace})
+}
+
+func withLookups(t *testing.T, l ...countryLookup) {
+	old := countryLookups
+	countryLookups = l
+	t.Cleanup(func() { countryLookups = old })
 }
 
 func traceServer(t *testing.T, body string) *httptest.Server {
@@ -267,5 +271,31 @@ func TestEngineExitCountryOnTheDashboard(t *testing.T) {
 	}
 	if got := wait(opera, "r1", "DE"); got.Region != "DE" {
 		t.Errorf("opera after the lookup: %+v", got)
+	}
+}
+
+// A source that can't be reached or understood is skipped for the next one.
+func TestFetchExitCountryFallsBack(t *testing.T) {
+	dead := traceServer(t, "no country here")
+	json := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"ip":"203.0.113.9","country":"fr"}`))
+	}))
+	defer json.Close()
+	socks := fakeSocks(t, map[string]string{
+		"first.test:80":  dead.Listener.Addr().String(),
+		"second.test:80": json.Listener.Addr().String(),
+	})
+	withLookups(t,
+		countryLookup{"http://unreachable.test/cdn-cgi/trace", parseCountryTrace}, // the proxy can't reach it
+		countryLookup{"http://first.test/cdn-cgi/trace", parseCountryTrace},       // reachable, no country in it
+		countryLookup{"http://second.test/", parseCountryJSON},
+	)
+	if got := fetchExitCountry(socks); got != "FR" {
+		t.Errorf("country = %q, want FR from the third source", got)
+	}
+	for in, want := range map[string]string{`{"country":"NL"}`: "NL", `{"country":"nope"}`: "", `not json`: "", `{}`: ""} {
+		if got := parseCountryJSON(in); got != want {
+			t.Errorf("parseCountryJSON(%q) = %q", in, got)
+		}
 	}
 }

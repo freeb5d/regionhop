@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -241,13 +242,61 @@ const (
 	engineTTLActive     = 60 * time.Second
 )
 
-// A variable so tests can point it at a local server.
-var countryTraceURL = "https://www.cloudflare.com/cdn-cgi/trace"
+// Where the exit country is read from, tried in turn: some exits (Opera's, in
+// particular) can't reach every site, so one source is not enough. Each sees
+// only the exit address. A variable so tests can point it at a local server.
+type countryLookup struct {
+	URL   string
+	Parse func(body string) string
+}
 
-// fetchExitCountry asks Cloudflare's trace page, through the location's own
-// proxy, which country the traffic leaves from ("loc=NL"). "" if it can't tell.
+var countryLookups = []countryLookup{
+	{"https://www.cloudflare.com/cdn-cgi/trace", parseCountryTrace},
+	{"https://api.country.is/", parseCountryJSON},
+	{"https://1.1.1.1/cdn-cgi/trace", parseCountryTrace},
+}
+
+func okCountry(v string) string {
+	if v = strings.ToUpper(strings.TrimSpace(v)); validRegionCode(v) {
+		return v
+	}
+	return ""
+}
+
+// parseCountryTrace reads "loc=NL" from Cloudflare's trace page.
+func parseCountryTrace(body string) string {
+	for _, line := range strings.Split(body, "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok && k == "loc" {
+			return okCountry(v)
+		}
+	}
+	return ""
+}
+
+// parseCountryJSON reads {"country":"NL"}.
+func parseCountryJSON(body string) string {
+	var v struct {
+		Country string `json:"country"`
+	}
+	if json.Unmarshal([]byte(body), &v) != nil {
+		return ""
+	}
+	return okCountry(v.Country)
+}
+
+// fetchExitCountry asks the sources above, through the location's own proxy,
+// which country the traffic leaves from. "" if none can tell.
 func fetchExitCountry(socksAddr string) string {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	for _, l := range countryLookups {
+		if cc := fetchCountryFrom(socksAddr, l); cc != "" {
+			return cc
+		}
+	}
+	return ""
+}
+
+func fetchCountryFrom(socksAddr string, l countryLookup) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	tr := &http.Transport{
 		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
@@ -264,7 +313,7 @@ func fetchExitCountry(socksAddr string) string {
 		DisableKeepAlives: true,
 	}
 	defer tr.CloseIdleConnections()
-	req, err := http.NewRequestWithContext(ctx, "GET", countryTraceURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", l.URL, nil)
 	if err != nil {
 		return ""
 	}
@@ -275,14 +324,7 @@ func fetchExitCountry(socksAddr string) string {
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	for _, line := range strings.Split(string(body), "\n") {
-		if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok && k == "loc" {
-			if v = strings.ToUpper(v); validRegionCode(v) {
-				return v
-			}
-		}
-	}
-	return ""
+	return l.Parse(string(body))
 }
 
 // engineRunState returns the location's state and exit country.
