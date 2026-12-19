@@ -35,6 +35,8 @@ func TestEngineCommand(t *testing.T) {
 			warpBinary, "run -c " + dataDir + "/w2/xray.json", ""},
 		{"warp has no region", Tunnel{Name: "w1", Engine: "warp", Region: "NL", SocksPort: 19005}, "", "", "not valid for warp"},
 		{"hola needs a country", Tunnel{Name: "h1", Engine: "hola", Region: "", SocksPort: 19006}, "", "", "not valid for hola"},
+		{"hola-opera needs a country too", Tunnel{Name: "h3", Engine: "hola-opera", Region: "", SocksPort: 19011}, "", "", "not valid for hola-opera"},
+		{"hola-opera is run by runHola, not a plain exec", Tunnel{Name: "h4", Engine: "hola-opera", Region: "DE", SocksPort: 19012}, "", "", "not supported by this build"},
 		{"unknown engine", Tunnel{Name: "e1", Engine: "evil", Region: "NL", SocksPort: 19007}, "", "", "not valid for evil"},
 		{"bad name", Tunnel{Name: "../etc", Region: "NL", SocksPort: 19008}, "", "", "invalid location name"},
 		{"privileged port", Tunnel{Name: "p1", Region: "NL", SocksPort: 80}, "", "", "invalid SOCKS port"},
@@ -62,6 +64,7 @@ func TestEngineRegionsAndLabels(t *testing.T) {
 		{"opera", "EU", true}, {"opera", "AS", true}, {"opera", "NL", false}, {"opera", "", false},
 		{"warp", "", true}, {"warp", "NL", false},
 		{"hola", "NL", true}, {"hola", "", false}, {"hola", "XX", false},
+		{"hola-opera", "DE", true}, {"hola-opera", "JP", true}, {"hola-opera", "", false}, {"hola-opera", "XX", false},
 		{"nope", "NL", false},
 	} {
 		if got := engineRegionOK(c.engine, c.region); got != c.ok {
@@ -166,6 +169,7 @@ func TestDashboardRendersEngines(t *testing.T) {
 			`<option value="opera">Opera</option>`, `<option value="hola">Hola</option>`,
 			`"warp":{"label":"WARP","noRegion":true`, `"Code":"AM","Label":"Americas"`, `"Code":"GB","Label":"United Kingdom"`,
 			`>Opera</div>`,
+			`<option value="hola-opera">Hola &#43; Opera</option>`, `"hola-opera":{"label":"Hola + Opera"`,
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: page lacks %s", lang, want)
@@ -297,5 +301,65 @@ func TestFetchExitCountryFallsBack(t *testing.T) {
 		if got := parseCountryJSON(in); got != want {
 			t.Errorf("parseCountryJSON(%q) = %q", in, got)
 		}
+	}
+}
+
+// Hola refuses a second location from the same IP, so only one direct Hola is
+// allowed; Hola + Opera reaches Hola from its own Opera address and has no limit.
+func TestDirectHolaLimit(t *testing.T) {
+	one := []Tunnel{{Name: "hola-gb", Engine: "hola", Region: "GB", SocksPort: 19001}}
+	for _, c := range []struct {
+		name string
+		list []Tunnel
+		add  Tunnel
+		err  bool
+	}{
+		{"the first direct Hola", nil, Tunnel{Name: "a1", Engine: "hola"}, false},
+		{"a second direct Hola", one, Tunnel{Name: "a2", Engine: "hola"}, true},
+		{"Hola + Opera next to a direct Hola", one, Tunnel{Name: "a3", Engine: "hola-opera"}, false},
+		{"several Hola + Opera", []Tunnel{{Name: "x1", Engine: "hola-opera"}, {Name: "x2", Engine: "hola-opera"}}, Tunnel{Name: "x3", Engine: "hola-opera"}, false},
+		{"other engines are not limited", one, Tunnel{Name: "p1"}, false},
+		{"a direct Hola next to Hola + Opera only", []Tunnel{{Name: "x1", Engine: "hola-opera"}}, Tunnel{Name: "a4", Engine: "hola"}, false},
+		{"re-checking the one that already exists", one, Tunnel{Name: "hola-gb", Engine: "hola"}, false},
+	} {
+		err := checkDirectHolaLimit(c.list, c.add)
+		if (err != nil) != c.err {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if err != nil && !strings.Contains(err.Error(), "Hola + Opera") {
+			t.Errorf("%s: the message should point to the Hola + Opera type: %v", c.name, err)
+		}
+	}
+}
+
+// The Opera region in front of Hola is the one nearest its country.
+func TestOperaContinentForHolaCountry(t *testing.T) {
+	for _, c := range holaRegions {
+		got := operaContinentFor(c.Code)
+		if got != "EU" && got != "AS" && got != "AM" {
+			t.Errorf("%s: %q is not an Opera region", c.Code, got)
+		}
+	}
+	for code, want := range map[string]string{"DE": "EU", "GB": "EU", "RU": "EU", "US": "AM", "CA": "AM", "BR": "AM",
+		"MX": "AM", "JP": "AS", "SG": "AS", "TR": "AS", "IL": "AS", "AU": "AS", "NZ": "AS"} {
+		if got := operaContinentFor(code); got != want {
+			t.Errorf("operaContinentFor(%s) = %s, want %s", code, got, want)
+		}
+	}
+}
+
+// Hola + Opera needs both programs on the server.
+func TestEngineInstalledNeedsBothForHolaOpera(t *testing.T) {
+	dir := t.TempDir()
+	mk := func(n string) string { p := filepath.Join(dir, n); os.WriteFile(p, []byte("x"), 0o755); return p }
+	old := engineBinaries
+	defer func() { engineBinaries = old }()
+	engineBinaries = map[string]string{"hola": mk("hola-proxy"), "opera": filepath.Join(dir, "missing")}
+	if engineInstalled("hola-opera") {
+		t.Error("without opera-proxy, Hola + Opera must not count as installed")
+	}
+	engineBinaries["opera"] = mk("opera-proxy")
+	if !engineInstalled("hola-opera") {
+		t.Error("with both programs it is installed")
 	}
 }

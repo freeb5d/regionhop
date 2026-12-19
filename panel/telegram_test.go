@@ -178,7 +178,7 @@ func TestTelegramHelpRegionsAndPicker(t *testing.T) {
 	a.tgHandle(s, msg(1, "private", "/add", 0)) // no arguments: which engine, as buttons
 	r := f.byMethod("sendMessage")
 	kb := callbackData(r[len(r)-1])
-	for _, want := range []string{"ae:psiphon", "ae:warp", "ae:opera", "ae:hola", "m"} {
+	for _, want := range []string{"ae:psiphon", "ae:warp", "ae:opera", "ae:hola", "ae:hola-opera", "m"} {
 		if !contains(kb, want) {
 			t.Fatalf("engine picker lacks %s: %v", want, kb)
 		}
@@ -199,6 +199,7 @@ func TestTelegramHelpRegionsAndPicker(t *testing.T) {
 		"ae:psiphon": {"ar:psiphon:BR", "ar:psiphon:ANY", "a"},
 		"ae:opera":   {"ar:opera:EU", "ar:opera:AS", "ar:opera:AM"},
 		"ae:hola":    {"ar:hola:GB", "ar:hola:MX"},
+		"ae:hola-opera": {"ar:hola-opera:GB", "ar:hola-opera:JP"},
 	} {
 		kb := callbackData(pick(data))
 		for _, w := range want {
@@ -211,6 +212,11 @@ func TestTelegramHelpRegionsAndPicker(t *testing.T) {
 	w := pick("ae:warp")
 	if !strings.Contains(text(w), "<code>warp</code>") || !contains(callbackData(w), "ay:warp:") {
 		t.Errorf("warp confirm: %s %v", text(w), callbackData(w))
+	}
+	// Hola + Opera: named after the engine, so it never collides with a direct Hola.
+	h := pick("ar:hola-opera:GB")
+	if !strings.Contains(text(h), "Hola + Opera") || !strings.Contains(text(h), "<code>hola-opera-gb</code>") || !contains(callbackData(h), "ay:hola-opera:GB") {
+		t.Errorf("hola-opera confirm: %s %v", text(h), callbackData(h))
 	}
 	// Opera's "AM" is the Americas, with its own name.
 	o := pick("ar:opera:AM")
@@ -249,6 +255,9 @@ func TestTelegramAddCommandForms(t *testing.T) {
 	}
 	if got := say("/add ok-name hola"); !strings.Contains(got, "Use:") {
 		t.Errorf("hola without a country: %s", got)
+	}
+	if got := say("/add ok-name hola-opera"); !strings.Contains(got, "Use:") {
+		t.Errorf("hola-opera without a country: %s", got)
 	}
 }
 

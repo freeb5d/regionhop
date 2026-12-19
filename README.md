@@ -182,7 +182,8 @@ Open the panel URL printed at the end of setup, sign in, and:
 ## Available regions
 
 These are the regions you can pick when adding a location. The last column
-says which engines offer that country (**Psiphon**, **Hola**); the **Type** list
+says which engines offer that country (**Psiphon**, **Hola**; **Hola + Opera**
+has the same countries as Hola); the **Type** list
 in the *Add location* form shows only the regions of the engine you chose. The
 other engines: **Opera** has three regions, `EU` (Europe), `AS` (Asia) and `AM`
 (the Americas); **WARP** has no choice (Cloudflare serves the exit near your
@@ -280,7 +281,8 @@ the 3x-ui outbounds, backups and the bot work identically.
 | **Psiphon** (default) | needs your own Psiphon config | any country from the list, or *Any* | the original engine |
 | **WARP** | yes: a free anonymous Cloudflare account is created for you | **no**: Cloudflare serves the exit near your server | a restart creates a new account, which usually means a new IP |
 | **Opera** | yes: Opera's free browser VPN | only **Europe, Asia or the Americas** (not countries) | HTTPS proxies of datacenter IPs, TCP only |
-| **Hola** | yes: the Hola extension's free proxies | 40+ countries | datacenter IPs, unofficial |
+| **Hola** | yes: the Hola extension's free proxies | 40+ countries | datacenter IPs, unofficial; **only one direct Hola location per server** |
+| **Hola + Opera** | yes | 40+ countries (the Opera region is picked for you) | Hola through its own new Opera exit, so you can add as many as you like; one extra hop |
 
 Things to know before you rely on the last three:
 
@@ -293,10 +295,17 @@ Things to know before you rely on the last three:
 - **New IP:** *Restart*, the Telegram *New IP* button and auto restart give a new
   IP for WARP by registering a fresh account; for Opera and Hola the client
   picks a proxy again. The Upstream setting applies to Psiphon only.
+- **One direct Hola location per server.** Hola refuses a second location from
+  the same IP (`407 Auth Failed suspicious`), so the panel allows only one
+  direct Hola location. For more, use **Hola + Opera**: each one starts an Opera
+  exit of its own and sends Hola through it, so Hola sees a different Opera
+  address every time. The Opera region is picked from the Hola country (Europe,
+  Asia or the Americas) to keep the delay low, and the Hola countries are the
+  same as for Hola.
 - **Hola can refuse a session.** It sometimes marks the anonymous user it gave
   your server as suspicious (`407 Auth Failed suspicious` in `psictl logs`) and
   then refuses every connection. regionhop watches for that and asks Hola for a
-  new session, waiting 45 seconds first and doubling the wait (up to 15
+  new session, waiting 5 minutes first and doubling the wait (up to 15
   minutes) each time it happens again. Restarting a Hola location over and over
   yourself makes it more likely.
 - The Opera and Hola programs ([opera-proxy](https://github.com/Alexey71/opera-proxy)

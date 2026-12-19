@@ -30,6 +30,9 @@ const (
 	engineOpera   = "opera"
 	engineWarp    = "warp"
 	engineHola    = "hola"
+	// Hola reached through its own, new Opera exit, so Hola sees an Opera address
+	// instead of this server's (Hola allows only one location per source IP).
+	engineHolaOpera = "hola-opera"
 )
 
 const (
@@ -58,6 +61,7 @@ var engineList = []engineInfo{
 	{ID: engineWarp, Label: "WARP", Regions: []regionChoice{}},
 	{ID: engineOpera, Label: "Opera", Regions: operaRegions},
 	{ID: engineHola, Label: "Hola", Regions: holaRegions},
+	{ID: engineHolaOpera, Label: "Hola + Opera", Regions: holaRegions},
 }
 
 func (t Tunnel) engine() string {
@@ -113,7 +117,7 @@ func engineRegionLabel(engine, region string) string {
 			}
 		}
 		return region
-	case engineHola:
+	case engineHola, engineHolaOpera:
 		for _, r := range holaRegions {
 			if r.Code == region {
 				return r.Label
@@ -194,8 +198,9 @@ func runLocation(name string) error {
 		if t.Name != name {
 			continue
 		}
-		if t.engine() == engineHola {
-			// Needs a SOCKS5 front for hola-proxy's HTTP proxy, so it is not a plain exec.
+		if t.engine() == engineHola || t.engine() == engineHolaOpera {
+			// Needs a SOCKS5 front for hola-proxy's HTTP proxy (and, for
+			// Hola + Opera, an Opera exit in front of it), so not a plain exec.
 			if err := validateLocation(t); err != nil {
 				return err
 			}
@@ -354,7 +359,7 @@ func engineRunState(t Tunnel, invocationID string) (state, region string) {
 		state = "active"
 	}
 	region = prev.region
-	if region == "" && t.engine() == engineHola {
+	if region == "" && (t.engine() == engineHola || t.engine() == engineHolaOpera) {
 		region = t.Region // the country asked for, until Cloudflare says where it really is
 	}
 	lookup := state == "active" && !prev.regionFound && !prev.lookingUp
@@ -418,12 +423,43 @@ func engineInstalled(engine string) bool {
 	if engine == "" {
 		engine = enginePsiphon
 	}
+	if engine == engineHolaOpera { // needs both programs
+		return engineInstalled(engineHola) && engineInstalled(engineOpera)
+	}
 	bin, ok := engineBinaries[engine]
 	if !ok {
 		return false
 	}
 	_, err := os.Stat(bin)
 	return err == nil
+}
+
+// Hola allows only one location per source IP: a second one from the same
+// server is refused ("407 Auth Failed suspicious"). So only one direct Hola
+// location is allowed per server; "Hola + Opera" has no such limit because each
+// one reaches Hola from its own Opera address.
+func checkDirectHolaLimit(list []Tunnel, t Tunnel) error {
+	if t.engine() != engineHola {
+		return nil
+	}
+	for _, o := range list {
+		if o.engine() == engineHola && o.Name != t.Name {
+			return fmt.Errorf("Hola allows only one direct location per server (it refuses a second one from the same IP), and %q is already one: use the \"Hola + Opera\" type to add more", o.Name)
+		}
+	}
+	return nil
+}
+
+// operaContinentFor picks the Opera region closest to a Hola country, so the
+// extra hop through Opera costs as little delay as possible.
+func operaContinentFor(country string) string {
+	switch country {
+	case "CA", "MX", "US", "AR", "BR", "CL", "CO":
+		return "AM"
+	case "HK", "ID", "IL", "IN", "JP", "KR", "SG", "TR", "AU", "NZ": // Opera has no Oceania
+		return "AS"
+	}
+	return "EU"
 }
 
 func engineLabel(id string) string {

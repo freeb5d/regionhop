@@ -362,7 +362,7 @@ Use the buttons, or these commands:
 /list — locations and their status
 /add — pick an engine and region and add a location
 /add <i>name</i> <i>REGION</i> — Psiphon, e.g. <code>/add uk GB</code>
-/add <i>name</i> warp · <i>name</i> opera EU · <i>name</i> hola GB
+/add <i>name</i> warp · <i>name</i> opera EU · <i>name</i> hola GB · <i>name</i> hola-opera GB
 /restart <i>name</i> — new IP for a location
 /on <i>name</i> · /stop <i>name</i>
 /test <i>name</i> — delay and exit IP
@@ -402,7 +402,7 @@ func (a *app) tgCommand(c *tgCtx, cmd string, args []string) {
 			}
 		} else if engine != engineWarp && !(engine == enginePsiphon && len(args) > 1) {
 			c.show("Use: <code>/add name REGION</code> (Psiphon, like <code>/add uk GB</code>), <code>/add name warp</code>, "+
-				"<code>/add name opera EU</code> or <code>/add name hola GB</code>. Or just /add to pick from buttons.", nil)
+				"<code>/add name opera EU</code>, <code>/add name hola GB</code> or <code>/add name hola-opera GB</code>. Or just /add to pick from buttons.", nil)
 			return
 		}
 		if _, err := a.addLocationEngine(name, engine, region); err != nil {
@@ -680,16 +680,21 @@ func (a *app) showDetail(c *tgCtx, name, note string) {
 }
 
 func (a *app) showEnginePicker(c *tgCtx) {
-	var btns []tgBtn
-	for _, e := range engineList {
-		btns = append(btns, tgBtn{e.Label, "ae:" + e.ID})
+	var rows [][]tgBtn
+	for i, e := range engineList {
+		if i%2 == 0 {
+			rows = append(rows, nil)
+		}
+		rows[len(rows)-1] = append(rows[len(rows)-1], tgBtn{e.Label, "ae:" + e.ID})
 	}
+	rows = append(rows, []tgBtn{{"⬅ Menu", "m"}})
 	c.show("➕ <b>Add a location</b>\nWhich kind?\n\n"+
 		"• <b>Psiphon</b>: pick any country\n"+
 		"• <b>WARP</b>: Cloudflare; the exit country is chosen by Cloudflare\n"+
 		"• <b>Opera</b>: Europe, Asia or the Americas\n"+
-		"• <b>Hola</b>: pick a country (unofficial)",
-		tgKB(btns[:2], btns[2:], []tgBtn{{"⬅ Menu", "m"}}))
+		"• <b>Hola</b>: pick a country; only one direct Hola per server\n"+
+		"• <b>Hola + Opera</b>: Hola through its own Opera exit, as many as you like",
+		tgKB(rows...))
 }
 
 func (a *app) showRegionPicker(c *tgCtx, engine string) {
@@ -846,7 +851,7 @@ func tgRegions() string {
 		parts[i] = tgFlag(code) + " <code>" + code + "</code> " + regionCodes[code]
 	}
 	return "🗺 <b>Psiphon region codes</b> (or <code>ANY</code>)\n" + strings.Join(parts, "\n") +
-		"\n\nOpera: <code>EU</code> <code>AS</code> <code>AM</code> · WARP: no region · Hola: pick from the /add buttons"
+		"\n\nOpera: <code>EU</code> <code>AS</code> <code>AM</code> · WARP: no region · Hola and Hola + Opera: pick from the /add buttons"
 }
 
 func (c *tgCtx) sendBackup() {

@@ -192,6 +192,10 @@ func (a *app) handleBackupImport(w http.ResponseWriter, r *http.Request) {
 			result.Skipped[t.Name] = "unknown or unavailable engine or region"
 			continue
 		}
+		if err := checkDirectHolaLimit(list, t); err != nil {
+			result.Skipped[t.Name] = "only one direct Hola location per server"
+			continue
+		}
 		if t.engine() == enginePsiphon {
 			if err := writeTunnelConfig(configsDir, dataDir, t, a.creds); err != nil {
 				result.Skipped[t.Name] = "config: " + err.Error()

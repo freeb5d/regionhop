@@ -519,6 +519,9 @@ func (a *app) addLocationEngine(name, engine, region string) (int, error) {
 			return 409, fmt.Errorf("a location with this name already exists")
 		}
 	}
+	if err := checkDirectHolaLimit(list, Tunnel{Name: name, Engine: engine}); err != nil {
+		return 409, err
+	}
 
 	port, err := findFreePort(list, portBase, portMax)
 	if err != nil {

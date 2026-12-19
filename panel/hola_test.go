@@ -150,9 +150,15 @@ func TestValidBridgeHost(t *testing.T) {
 }
 
 func TestHolaArgsAndRegions(t *testing.T) {
-	got := strings.Join(holaArgs(Tunnel{Name: "h1", Engine: "hola", Region: "GB", SocksPort: 19070}, 45678), " ")
+	tun := Tunnel{Name: "h1", Engine: "hola", Region: "GB", SocksPort: 19070}
+	got := strings.Join(holaArgs(tun, 45678, 0), " ")
 	if got != "-country gb -bind-address 127.0.0.1:45678 -proxy-type direct" {
 		t.Errorf("args: %s", got)
+	}
+	// Behind an Opera exit: everything hola-proxy does goes out through it.
+	got = strings.Join(holaArgs(tun, 45678, 30001), " ")
+	if got != "-country gb -bind-address 127.0.0.1:45678 -proxy-type direct -proxy socks5h://127.0.0.1:30001" {
+		t.Errorf("args via Opera: %s", got)
 	}
 	if !engineRegionOK("hola", "GB") || !engineRegionOK("hola", "MX") || engineRegionOK("hola", "XX") || engineRegionOK("hola", "") {
 		t.Error("hola regions")
@@ -250,18 +256,18 @@ func TestHolaPauseBacksOff(t *testing.T) {
 	for i := 0; i < 8; i++ {
 		got = append(got, holaPause(path, now.Add(time.Duration(i)*time.Minute)))
 	}
-	want := []time.Duration{45 * time.Second, 90 * time.Second, 3 * time.Minute, 6 * time.Minute, 12 * time.Minute, 15 * time.Minute, 15 * time.Minute, 15 * time.Minute}
+	want := []time.Duration{5 * time.Minute, 10 * time.Minute, 15 * time.Minute, 15 * time.Minute, 15 * time.Minute, 15 * time.Minute, 15 * time.Minute, 15 * time.Minute}
 	for i := range want {
 		if got[i] != want[i] {
 			t.Fatalf("pause %d = %v, want %v (all: %v)", i, got[i], want[i], got)
 		}
 	}
 	// After half an hour without trouble it starts over.
-	if d := holaPause(path, now.Add(2*time.Hour)); d != 45*time.Second {
+	if d := holaPause(path, now.Add(2*time.Hour)); d != holaBasePause {
 		t.Errorf("after a quiet period the pause should reset, got %v", d)
 	}
 	// A missing or unreadable file is just the first time.
-	if d := holaPause(filepath.Join(t.TempDir(), "none.json"), now); d != 45*time.Second {
+	if d := holaPause(filepath.Join(t.TempDir(), "none.json"), now); d != holaBasePause {
 		t.Errorf("first pause = %v", d)
 	}
 }

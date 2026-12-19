@@ -118,7 +118,7 @@
 // The add form: the engine decides which regions can be chosen (WARP has none).
 (function () {
   var ENGINES = {{.EnginesJSON}};
-  var NOTES = { warp: {{t .Lang "add.engine.warp"}}, opera: {{t .Lang "add.engine.opera"}}, hola: {{t .Lang "add.engine.hola"}} };
+  var NOTES = { warp: {{t .Lang "add.engine.warp"}}, opera: {{t .Lang "add.engine.opera"}}, hola: {{t .Lang "add.engine.hola"}}, "hola-opera": {{t .Lang "add.engine.holaopera"}} };
   var engine = document.getElementById("engine"), region = document.getElementById("region");
   var field = document.getElementById("region-field"), note = document.getElementById("engine-note");
   function sync() {

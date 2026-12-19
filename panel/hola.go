@@ -41,13 +41,21 @@ var holaRegions = []regionChoice{
 	{"US", "United States"},
 }
 
-func holaArgs(t Tunnel, internalPort int) []string {
-	return []string{"-country", strings.ToLower(t.Region),
+// holaArgs is hola-proxy's command line. With viaPort set, every connection it
+// makes (including its registration) goes out through that local SOCKS5 proxy
+// (an Opera exit), so Hola sees that address instead of this server's.
+func holaArgs(t Tunnel, internalPort, viaPort int) []string {
+	args := []string{"-country", strings.ToLower(t.Region),
 		"-bind-address", fmt.Sprintf("%s:%d", loopbackListen, internalPort), "-proxy-type", "direct"}
+	if viaPort != 0 {
+		args = append(args, "-proxy", fmt.Sprintf("socks5h://%s:%d", loopbackListen, viaPort))
+	}
+	return args
 }
 
 // runHola runs hola-proxy and the SOCKS5 front for one location; it returns
-// when hola-proxy exits (systemd then restarts the unit).
+// when something it runs exits (systemd then restarts the unit). For
+// "Hola + Opera" it first starts an Opera exit of its own and puts Hola behind it.
 func runHola(t Tunnel) error {
 	internal, err := freeLoopbackPort()
 	if err != nil {
@@ -58,12 +66,35 @@ func runHola(t Tunnel) error {
 		return err
 	}
 	defer ln.Close()
-	cmd := exec.Command(holaBinary, holaArgs(t, internal)...)
+
+	var operaDone chan error // nil (never ready) when there is no Opera in front
+	viaPort := 0
+	if t.engine() == engineHolaOpera {
+		if viaPort, err = freeLoopbackPort(); err != nil {
+			return err
+		}
+		opera := exec.Command(operaBinary, "-country", operaContinentFor(t.Region),
+			"-bind-address", fmt.Sprintf("%s:%d", loopbackListen, viaPort), "-socks-mode")
+		opera.Stdout, opera.Stderr = os.Stderr, os.Stderr
+		if err := opera.Start(); err != nil {
+			return err
+		}
+		operaDone = make(chan error, 1)
+		go func() { operaDone <- opera.Wait() }()
+		defer func() { opera.Process.Kill() }()
+		if err := waitOperaListening(fmt.Sprintf("%s:%d", loopbackListen, viaPort), operaDone, 2*time.Minute); err != nil {
+			return fmt.Errorf("the Opera exit in front of Hola did not start: %w", err)
+		}
+		log.Printf("hola: Opera exit (%s) ready on 127.0.0.1:%d", operaContinentFor(t.Region), viaPort)
+	}
+
+	cmd := exec.Command(holaBinary, holaArgs(t, internal, viaPort)...)
 	w := newHolaWatch(os.Stderr)
 	cmd.Stdout, cmd.Stderr = w, w
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	defer func() { cmd.Process.Kill() }()
 	log.Printf("hola: %s via hola-proxy on 127.0.0.1:%d, SOCKS5 on %s", strings.ToLower(t.Region), internal, ln.Addr())
 	go serveSocksBridge(ln, fmt.Sprintf("%s:%d", loopbackListen, internal))
 	done := make(chan error, 1)
@@ -71,6 +102,8 @@ func runHola(t Tunnel) error {
 	select {
 	case err := <-done:
 		return fmt.Errorf("hola-proxy exited: %v", err)
+	case err := <-operaDone:
+		return fmt.Errorf("the Opera exit in front of Hola exited: %v", err)
 	case why := <-w.bad:
 		pause := holaPause(filepath.Join(dataDir, t.Name, "hola-restarts.json"), time.Now())
 		log.Printf("hola: Hola is refusing this session (%s). Asking for a new one in %v.", why, pause)
@@ -80,6 +113,25 @@ func runHola(t Tunnel) error {
 		time.Sleep(pause)
 		return fmt.Errorf("the Hola session was refused (%s)", why)
 	}
+}
+
+// waitOperaListening waits until something accepts connections on addr, giving up
+// if `exited` reports the program died or the time runs out.
+func waitOperaListening(addr string, exited <-chan error, max time.Duration) error {
+	deadline := time.Now().Add(max)
+	for time.Now().Before(deadline) {
+		select {
+		case err := <-exited:
+			return fmt.Errorf("it exited: %v", err)
+		default:
+		}
+		if c, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
+			c.Close()
+			return nil
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return fmt.Errorf("nothing listening on %s after %v", addr, max)
 }
 
 // ---- session watchdog ----
@@ -163,16 +215,17 @@ func (w *holaWatch) note(line string, now time.Time) {
 	}
 }
 
-// A variable so the CI test doesn't wait 45 seconds.
-var holaBasePause = 45 * time.Second
+// A variable so the CI test doesn't wait minutes. Hola's limit is per IP, so
+// asking again soon does not help and can make it worse.
+var holaBasePause = 5 * time.Minute
 
 type holaRestartMark struct {
 	Count int   `json:"count"`
 	Last  int64 `json:"last"`
 }
 
-// holaPause is how long to wait before asking Hola for a new session: 45
-// seconds, doubling each time this happens again (up to 15 minutes), and
+// holaPause is how long to wait before asking Hola for a new session: 5
+// minutes, doubling each time this happens again (up to 15 minutes), and
 // starting over once things have been fine for half an hour. The count is kept
 // in a small file because every attempt is a new process.
 func holaPause(path string, now time.Time) time.Duration {

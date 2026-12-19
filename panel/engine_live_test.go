@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -76,7 +77,40 @@ func TestLiveEngines(t *testing.T) {
 			t.Skip("HOLA_BIN not set")
 		}
 		internal, _ := freeLoopbackPort()
-		logs := start(t, bin, holaArgs(Tunnel{Region: "US"}, internal)...)
+		logs := start(t, bin, holaArgs(Tunnel{Region: "US"}, internal, 0)...)
+		addr := freePort()
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ln.Close() })
+		go serveSocksBridge(ln, fmt.Sprintf("127.0.0.1:%d", internal))
+		check(t, addr, logs)
+	})
+
+	// Hola reached through its own Opera exit: what "Hola + Opera" runs.
+	t.Run("hola-opera", func(t *testing.T) {
+		hb, ob := os.Getenv("HOLA_BIN"), os.Getenv("OPERA_BIN")
+		if hb == "" || ob == "" {
+			t.Skip("HOLA_BIN or OPERA_BIN not set")
+		}
+		opAddr := freePort()
+		operaLogs := start(t, ob, "-country", "EU", "-bind-address", opAddr, "-socks-mode")
+		deadline := time.Now().Add(90 * time.Second)
+		for {
+			if c, err := net.DialTimeout("tcp", opAddr, time.Second); err == nil {
+				c.Close()
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the Opera exit never started\n%s", operaLogs.String())
+			}
+			time.Sleep(time.Second)
+		}
+		_, ps, _ := net.SplitHostPort(opAddr)
+		via, _ := strconv.Atoi(ps)
+		internal, _ := freeLoopbackPort()
+		logs := start(t, hb, holaArgs(Tunnel{Region: "DE"}, internal, via)...)
 		addr := freePort()
 		ln, err := net.Listen("tcp", addr)
 		if err != nil {

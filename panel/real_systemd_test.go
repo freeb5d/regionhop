@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -235,4 +236,73 @@ func TestRealSystemdHolaWatchdog(t *testing.T) {
 	if out, _ := exec.Command("pgrep", "-f", holaBinary).Output(); len(strings.TrimSpace(string(out))) > 0 {
 		t.Errorf("the stand-in hola-proxy is still running: %s", out)
 	}
+}
+
+// "Hola + Opera" starts an Opera exit first, waits until it accepts
+// connections, then runs Hola told to go out through it. (CI, as root, with
+// stand-in programs; python3 is only used to make the fake Opera listen.)
+func TestRealSystemdHolaOperaChain(t *testing.T) {
+	if os.Getenv("REGIONHOP_REAL_SYSTEMD") != "1" {
+		t.Skip("REGIONHOP_REAL_SYSTEMD not set")
+	}
+	for _, bin := range []string{holaBinary, operaBinary} {
+		if _, err := os.Stat(bin); err == nil {
+			t.Skip("a real install is present; not touching it")
+		}
+	}
+	if err := os.MkdirAll(coreDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	operaArgs, holaArgsFile := filepath.Join(tmp, "opera-args"), filepath.Join(tmp, "hola-args")
+	opera := "#!/usr/bin/env python3\n" +
+		"import sys, socket, time\n" +
+		"open(" + strconv.Quote(operaArgs) + ", 'w').write(' '.join(sys.argv[1:]))\n" +
+		"h, p = sys.argv[sys.argv.index('-bind-address') + 1].rsplit(':', 1)\n" +
+		"s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind((h, int(p))); s.listen(5)\n" +
+		"time.sleep(600)\n"
+	hola := "#!/bin/sh\necho \"$@\" > " + holaArgsFile + "\nexit 3\n"
+	if err := os.WriteFile(operaBinary, []byte(opera), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(operaBinary)
+	if err := os.WriteFile(holaBinary, []byte(hola), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(holaBinary)
+
+	tun := Tunnel{Name: "citest-ho", Engine: "hola-opera", Region: "DE", SocksPort: 19994}
+	done := make(chan error, 1)
+	go func() { done <- runHola(tun) }()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "hola-proxy exited") {
+			t.Fatalf("runHola returned %v, want hola-proxy exited", err)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("the chain never reached Hola")
+	}
+
+	op, _ := os.ReadFile(operaArgs)
+	ho, _ := os.ReadFile(holaArgsFile)
+	if !strings.Contains(string(op), "-country EU") || !strings.Contains(string(op), "-socks-mode") {
+		t.Errorf("opera was started with %q", op)
+	}
+	// Hola must be told to go out through the very port Opera listens on.
+	i := strings.Index(string(op), "-bind-address 127.0.0.1:")
+	if i < 0 {
+		t.Fatalf("no bind address in %q", op)
+	}
+	port := strings.Fields(strings.TrimPrefix(string(op)[i:], "-bind-address 127.0.0.1:"))[0]
+	if !strings.Contains(string(ho), "-country de") || !strings.Contains(string(ho), "-proxy socks5h://127.0.0.1:"+port) {
+		t.Errorf("hola was started with %q, want it routed through opera's port %s", ho, port)
+	}
+	// Opera is stopped together with the location.
+	for i := 0; i < 20; i++ {
+		if out, _ := exec.Command("pgrep", "-f", operaBinary).Output(); len(strings.TrimSpace(string(out))) == 0 {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	t.Error("the fake Opera is still running after the location ended")
 }
