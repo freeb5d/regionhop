@@ -88,27 +88,39 @@ func TestLiveEngines(t *testing.T) {
 		check(t, addr, logs)
 	})
 
-	// Hola reached through its own Opera exit: what "Hola + Opera" runs.
-	t.Run("hola-opera", func(t *testing.T) {
-		hb, ob := os.Getenv("HOLA_BIN"), os.Getenv("OPERA_BIN")
-		if hb == "" || ob == "" {
-			t.Skip("HOLA_BIN or OPERA_BIN not set")
+	// Hola reached through a WARP account of its own: what "Hola + WARP" runs.
+	t.Run("hola-warp", func(t *testing.T) {
+		hb, xb := os.Getenv("HOLA_BIN"), os.Getenv("XRAY_BIN")
+		if hb == "" || xb == "" {
+			t.Skip("HOLA_BIN or XRAY_BIN not set")
 		}
-		opAddr := freePort()
-		operaLogs := start(t, ob, "-country", "EU", "-bind-address", opAddr, "-socks-mode")
-		deadline := time.Now().Add(90 * time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		acct, err := warpRegister(ctx)
+		if err != nil {
+			t.Fatalf("registering a WARP account: %v", err)
+		}
+		acct.Endpoint = randomWarpEndpoint()
+		wAddr := freePort()
+		_, ps, _ := net.SplitHostPort(wAddr)
+		via, _ := strconv.Atoi(ps)
+		body, _ := json.Marshal(warpXrayConfig(acct, via))
+		cfg := filepath.Join(t.TempDir(), "warp.json")
+		if err := os.WriteFile(cfg, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		warpLogs := start(t, xb, "run", "-c", cfg)
+		deadline := time.Now().Add(60 * time.Second)
 		for {
-			if c, err := net.DialTimeout("tcp", opAddr, time.Second); err == nil {
+			if c, err := net.DialTimeout("tcp", wAddr, time.Second); err == nil {
 				c.Close()
 				break
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("the Opera exit never started\n%s", operaLogs.String())
+				t.Fatalf("the WARP exit never started\n%s", warpLogs.String())
 			}
 			time.Sleep(time.Second)
 		}
-		_, ps, _ := net.SplitHostPort(opAddr)
-		via, _ := strconv.Atoi(ps)
 		internal, _ := freeLoopbackPort()
 		logs := start(t, hb, holaArgs(Tunnel{Region: "DE"}, internal, via)...)
 		addr := freePort()

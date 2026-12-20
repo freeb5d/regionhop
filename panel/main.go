@@ -491,6 +491,9 @@ func (a *app) addLocation(name, region string) (int, error) {
 
 // addLocationEngine is addLocation for a chosen engine ("" = Psiphon).
 func (a *app) addLocationEngine(name, engine, region string) (int, error) {
+	if engine == engineWarp {
+		region = "" // WARP has no country to choose
+	}
 	if !validName(name) {
 		return 400, fmt.Errorf("invalid name: use lowercase letters, digits, hyphens (2-31 chars)")
 	}

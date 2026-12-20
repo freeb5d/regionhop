@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
+	mrand "math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -192,6 +194,43 @@ func withPrefix(addr string, bits int) string {
 	return fmt.Sprintf("%s/%d", addr, bits)
 }
 
+// Cloudflare's WARP endpoint ranges. Different addresses in them are different
+// machines, which is what gives a restarted location another exit address.
+var warpEndpointNets = []string{"162.159.192.", "162.159.193.", "162.159.195.", "188.114.96.", "188.114.97.", "188.114.98.", "188.114.99."}
+
+func randomWarpEndpoint() string { return pickWarpEndpoint(serverHasIPv6()) }
+
+// pickWarpEndpoint picks a random endpoint; with v6, half of the picks are the
+// IPv6 twins of the same machines (162.159.192.N is 2606:4700:d0::a29f:c0NN),
+// which doubles the choice on servers that have IPv6.
+func pickWarpEndpoint(v6 bool) string {
+	n := mrand.IntN(len(warpEndpointNets))
+	last := 1 + mrand.IntN(254)
+	if v6 && mrand.IntN(2) == 0 {
+		net6 := warpEndpointNets6[mrand.IntN(len(warpEndpointNets6))]
+		return fmt.Sprintf("[%s%02x]:%s", net6[1], last, warpEndpointPort)
+	}
+	return fmt.Sprintf("%s%d:%s", warpEndpointNets[n], last, warpEndpointPort)
+}
+
+// IPv6 prefixes of the ranges that have one: the last byte of the IPv4 address
+// is the last byte here, after the "a29f:c0"/"a29f:c1" part.
+var warpEndpointNets6 = [][2]string{
+	{"162.159.192.", "2606:4700:d0::a29f:c0"},
+	{"162.159.193.", "2606:4700:d1::a29f:c1"},
+}
+
+// serverHasIPv6 reports whether this server can reach IPv6 destinations (a UDP
+// "connect" sends nothing; it only fails when there is no route).
+func serverHasIPv6() bool {
+	c, err := net.Dial("udp6", "[2606:4700:d0::a29f:c001]:"+warpEndpointPort)
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
+}
+
 // warpXrayConfig is the Xray config that exposes the account as a SOCKS5
 // proxy on 127.0.0.1:port.
 func warpXrayConfig(a *warpAccount, port int) map[string]any {
@@ -229,7 +268,10 @@ func warpXrayConfig(a *warpAccount, port int) map[string]any {
 // systemd's restart does not hammer Cloudflare's registration API.
 func prepareWarp(t Tunnel) error { return prepareWarpIn(filepath.Join(dataDir, t.Name), t) }
 
-func prepareWarpIn(dir string, t Tunnel) error {
+func prepareWarpIn(dir string, t Tunnel) error { return prepareWarpPort(dir, t.SocksPort) }
+
+// prepareWarpPort is prepareWarpIn with the SOCKS port the Xray config listens on.
+func prepareWarpPort(dir string, port int) error {
 	path := filepath.Join(dir, "warp.json")
 	acct, err := loadWarpAccount(path)
 	if err != nil {
@@ -245,7 +287,10 @@ func prepareWarpIn(dir string, t Tunnel) error {
 		}
 		log.Printf("WARP: registered a new account")
 	}
-	body, err := json.MarshalIndent(warpXrayConfig(acct, t.SocksPort), "", "  ")
+	// A new account alone often keeps the same exit address (it depends on
+	// which Cloudflare machine answers), so every start also tries another one.
+	acct.Endpoint = randomWarpEndpoint()
+	body, err := json.MarshalIndent(warpXrayConfig(acct, port), "", "  ")
 	if err != nil {
 		return err
 	}

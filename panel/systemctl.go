@@ -120,7 +120,7 @@ func stopTunnel(name string) error {
 }
 
 func restartTunnel(name string) error {
-	if t, ok := locationInfo(name); ok && t.engine() == engineWarp {
+	if t, ok := locationInfo(name); ok && (t.engine() == engineWarp || t.engine() == engineHolaWarp) {
 		forgetWarpAccount(name) // a new account is how WARP gets a new exit IP
 	}
 	out, err := runSystemctlPrivileged("restart", unitName(name))

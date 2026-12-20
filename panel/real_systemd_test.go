@@ -1,6 +1,7 @@
 package main
 
 import (
+	"sync/atomic"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -238,14 +239,15 @@ func TestRealSystemdHolaWatchdog(t *testing.T) {
 	}
 }
 
-// "Hola + Opera" starts an Opera exit first, waits until it accepts
-// connections, then runs Hola told to go out through it. (CI, as root, with
-// stand-in programs; python3 is only used to make the fake Opera listen.)
-func TestRealSystemdHolaOperaChain(t *testing.T) {
+// "Hola + WARP" registers a WARP account, starts Xray on a port of its own,
+// waits until it accepts connections, then runs Hola told to go out through it.
+// (CI, as root, with stand-in programs and a fake registration API; python3 is
+// only used to make the fake Xray listen.)
+func TestRealSystemdHolaWarpChain(t *testing.T) {
 	if os.Getenv("REGIONHOP_REAL_SYSTEMD") != "1" {
 		t.Skip("REGIONHOP_REAL_SYSTEMD not set")
 	}
-	for _, bin := range []string{holaBinary, operaBinary} {
+	for _, bin := range []string{holaBinary, warpBinary} {
 		if _, err := os.Stat(bin); err == nil {
 			t.Skip("a real install is present; not touching it")
 		}
@@ -253,25 +255,35 @@ func TestRealSystemdHolaOperaChain(t *testing.T) {
 	if err := os.MkdirAll(coreDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	tmp := t.TempDir()
-	operaArgs, holaArgsFile := filepath.Join(tmp, "opera-args"), filepath.Join(tmp, "hola-args")
-	opera := "#!/usr/bin/env python3\n" +
-		"import sys, socket, time\n" +
-		"open(" + strconv.Quote(operaArgs) + ", 'w').write(' '.join(sys.argv[1:]))\n" +
-		"h, p = sys.argv[sys.argv.index('-bind-address') + 1].rsplit(':', 1)\n" +
-		"s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind((h, int(p))); s.listen(5)\n" +
-		"time.sleep(600)\n"
-	hola := "#!/bin/sh\necho \"$@\" > " + holaArgsFile + "\nexit 3\n"
-	if err := os.WriteFile(operaBinary, []byte(opera), 0o755); err != nil {
+	var hits atomic.Int32
+	fakeWarpAPI(t, false, &hits)
+	hwDir := filepath.Join(dataDir, "citest-hw")
+	if err := os.MkdirAll(hwDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Remove(operaBinary)
+	defer os.RemoveAll(hwDir)
+
+	tmp := t.TempDir()
+	xrayArgs, holaArgsFile := filepath.Join(tmp, "xray-args"), filepath.Join(tmp, "hola-args")
+	// The stand-in reads the port out of the config file it is given.
+	xray := "#!/usr/bin/env python3\n" +
+		"import sys, socket, time, json\n" +
+		"open(" + strconv.Quote(xrayArgs) + ", 'w').write(' '.join(sys.argv[1:]))\n" +
+		"p = json.load(open(sys.argv[sys.argv.index('-c') + 1]))['inbounds'][0]['port']\n" +
+		"s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', p)); s.listen(5)\n" +
+		"open(" + strconv.Quote(xrayArgs+".port") + ", 'w').write(str(p))\n" +
+		"time.sleep(600)\n"
+	hola := "#!/bin/sh\necho \"$@\" > " + holaArgsFile + "\nexit 3\n"
+	if err := os.WriteFile(warpBinary, []byte(xray), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(warpBinary)
 	if err := os.WriteFile(holaBinary, []byte(hola), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	defer os.Remove(holaBinary)
 
-	tun := Tunnel{Name: "citest-ho", Engine: "hola-opera", Region: "DE", SocksPort: 19994}
+	tun := Tunnel{Name: "citest-hw", Engine: "hola-warp", Region: "DE", SocksPort: 19994}
 	done := make(chan error, 1)
 	go func() { done <- runHola(tun) }()
 	select {
@@ -283,26 +295,25 @@ func TestRealSystemdHolaOperaChain(t *testing.T) {
 		t.Fatal("the chain never reached Hola")
 	}
 
-	op, _ := os.ReadFile(operaArgs)
+	if hits.Load() != 1 {
+		t.Errorf("WARP registrations = %d, want 1", hits.Load())
+	}
+	xa, _ := os.ReadFile(xrayArgs)
+	port, _ := os.ReadFile(xrayArgs + ".port")
 	ho, _ := os.ReadFile(holaArgsFile)
-	if !strings.Contains(string(op), "-country EU") || !strings.Contains(string(op), "-socks-mode") {
-		t.Errorf("opera was started with %q", op)
+	if !strings.Contains(string(xa), "run -c ") {
+		t.Errorf("xray was started with %q", xa)
 	}
-	// Hola must be told to go out through the very port Opera listens on.
-	i := strings.Index(string(op), "-bind-address 127.0.0.1:")
-	if i < 0 {
-		t.Fatalf("no bind address in %q", op)
+	// Hola must be told to go out through the very port Xray listens on.
+	if !strings.Contains(string(ho), "-country de") || !strings.Contains(string(ho), "-proxy socks5h://127.0.0.1:"+string(port)) {
+		t.Errorf("hola was started with %q, want it routed through xray's port %s", ho, port)
 	}
-	port := strings.Fields(strings.TrimPrefix(string(op)[i:], "-bind-address 127.0.0.1:"))[0]
-	if !strings.Contains(string(ho), "-country de") || !strings.Contains(string(ho), "-proxy socks5h://127.0.0.1:"+port) {
-		t.Errorf("hola was started with %q, want it routed through opera's port %s", ho, port)
-	}
-	// Opera is stopped together with the location.
+	// Xray is stopped together with the location.
 	for i := 0; i < 20; i++ {
-		if out, _ := exec.Command("pgrep", "-f", operaBinary).Output(); len(strings.TrimSpace(string(out))) == 0 {
+		if out, _ := exec.Command("pgrep", "-f", warpBinary).Output(); len(strings.TrimSpace(string(out))) == 0 {
 			return
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	t.Error("the fake Opera is still running after the location ended")
+	t.Error("the fake Xray is still running after the location ended")
 }

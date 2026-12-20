@@ -30,9 +30,10 @@ const (
 	engineOpera   = "opera"
 	engineWarp    = "warp"
 	engineHola    = "hola"
-	// Hola reached through its own, new Opera exit, so Hola sees an Opera address
-	// instead of this server's (Hola allows only one location per source IP).
-	engineHolaOpera = "hola-opera"
+	// Hola reached through a WARP account of its own, so Hola sees a Cloudflare
+	// address instead of this server's (Hola allows only one location per source IP).
+	engineHolaWarp = "hola-warp"
+	legacyHolaOpera = "hola-opera" // 1.30.0/1.30.1; runs as Hola + WARP now
 )
 
 const (
@@ -61,12 +62,15 @@ var engineList = []engineInfo{
 	{ID: engineWarp, Label: "WARP", Regions: []regionChoice{}},
 	{ID: engineOpera, Label: "Opera", Regions: operaRegions},
 	{ID: engineHola, Label: "Hola", Regions: holaRegions},
-	{ID: engineHolaOpera, Label: "Hola + Opera", Regions: holaRegions},
+	{ID: engineHolaWarp, Label: "Hola + WARP", Regions: holaRegions},
 }
 
 func (t Tunnel) engine() string {
-	if t.Engine == "" {
+	switch t.Engine {
+	case "":
 		return enginePsiphon
+	case legacyHolaOpera:
+		return engineHolaWarp
 	}
 	return t.Engine
 }
@@ -117,7 +121,7 @@ func engineRegionLabel(engine, region string) string {
 			}
 		}
 		return region
-	case engineHola, engineHolaOpera:
+	case engineHola, engineHolaWarp:
 		for _, r := range holaRegions {
 			if r.Code == region {
 				return r.Label
@@ -198,9 +202,9 @@ func runLocation(name string) error {
 		if t.Name != name {
 			continue
 		}
-		if t.engine() == engineHola || t.engine() == engineHolaOpera {
+		if t.engine() == engineHola || t.engine() == engineHolaWarp {
 			// Needs a SOCKS5 front for hola-proxy's HTTP proxy (and, for
-			// Hola + Opera, an Opera exit in front of it), so not a plain exec.
+			// Hola + WARP, a WARP exit in front of it), so not a plain exec.
 			if err := validateLocation(t); err != nil {
 				return err
 			}
@@ -359,7 +363,7 @@ func engineRunState(t Tunnel, invocationID string) (state, region string) {
 		state = "active"
 	}
 	region = prev.region
-	if region == "" && (t.engine() == engineHola || t.engine() == engineHolaOpera) {
+	if region == "" && (t.engine() == engineHola || t.engine() == engineHolaWarp) {
 		region = t.Region // the country asked for, until Cloudflare says where it really is
 	}
 	lookup := state == "active" && !prev.regionFound && !prev.lookingUp
@@ -423,8 +427,8 @@ func engineInstalled(engine string) bool {
 	if engine == "" {
 		engine = enginePsiphon
 	}
-	if engine == engineHolaOpera { // needs both programs
-		return engineInstalled(engineHola) && engineInstalled(engineOpera)
+	if engine == engineHolaWarp { // needs both programs
+		return engineInstalled(engineHola) && engineInstalled(engineWarp)
 	}
 	bin, ok := engineBinaries[engine]
 	if !ok {
@@ -436,31 +440,20 @@ func engineInstalled(engine string) bool {
 
 // Hola allows only one location per source IP: a second one from the same
 // server is refused ("407 Auth Failed suspicious"). So only one direct Hola
-// location is allowed per server; "Hola + Opera" has no such limit because each
-// one reaches Hola from its own Opera address.
+// location is allowed per server; "Hola + WARP" has no such limit because each
+// one reaches Hola from its own WARP address.
 func checkDirectHolaLimit(list []Tunnel, t Tunnel) error {
 	if t.engine() != engineHola {
 		return nil
 	}
 	for _, o := range list {
 		if o.engine() == engineHola && o.Name != t.Name {
-			return fmt.Errorf("Hola allows only one direct location per server (it refuses a second one from the same IP), and %q is already one: use the \"Hola + Opera\" type to add more", o.Name)
+			return fmt.Errorf("Hola allows only one direct location per server (it refuses a second one from the same IP), and %q is already one: use the \"Hola + WARP\" type to add more", o.Name)
 		}
 	}
 	return nil
 }
 
-// operaContinentFor picks the Opera region closest to a Hola country, so the
-// extra hop through Opera costs as little delay as possible.
-func operaContinentFor(country string) string {
-	switch country {
-	case "CA", "MX", "US", "AR", "BR", "CL", "CO":
-		return "AM"
-	case "HK", "ID", "IL", "IN", "JP", "KR", "SG", "TR", "AU", "NZ": // Opera has no Oceania
-		return "AS"
-	}
-	return "EU"
-}
 
 func engineLabel(id string) string {
 	if e, ok := findEngine(id); ok {

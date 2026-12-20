@@ -362,7 +362,7 @@ Use the buttons, or these commands:
 /list — locations and their status
 /add — pick an engine and region and add a location
 /add <i>name</i> <i>REGION</i> — Psiphon, e.g. <code>/add uk GB</code>
-/add <i>name</i> warp · <i>name</i> opera EU · <i>name</i> hola GB · <i>name</i> hola-opera GB
+/add <i>name</i> warp · <i>name</i> opera EU · <i>name</i> hola GB · <i>name</i> hola-warp GB
 /restart <i>name</i> — new IP for a location
 /on <i>name</i> · /stop <i>name</i>
 /test <i>name</i> — delay and exit IP
@@ -402,7 +402,7 @@ func (a *app) tgCommand(c *tgCtx, cmd string, args []string) {
 			}
 		} else if engine != engineWarp && !(engine == enginePsiphon && len(args) > 1) {
 			c.show("Use: <code>/add name REGION</code> (Psiphon, like <code>/add uk GB</code>), <code>/add name warp</code>, "+
-				"<code>/add name opera EU</code>, <code>/add name hola GB</code> or <code>/add name hola-opera GB</code>. Or just /add to pick from buttons.", nil)
+				"<code>/add name opera EU</code>, <code>/add name hola GB</code> or <code>/add name hola-warp GB</code>. Or just /add to pick from buttons.", nil)
 			return
 		}
 		if _, err := a.addLocationEngine(name, engine, region); err != nil {
@@ -693,7 +693,7 @@ func (a *app) showEnginePicker(c *tgCtx) {
 		"• <b>WARP</b>: Cloudflare; the exit country is chosen by Cloudflare\n"+
 		"• <b>Opera</b>: Europe, Asia or the Americas\n"+
 		"• <b>Hola</b>: pick a country; only one direct Hola per server\n"+
-		"• <b>Hola + Opera</b>: Hola through its own Opera exit, as many as you like",
+		"• <b>Hola + WARP</b>: Hola through a WARP account of its own, as many as you like",
 		tgKB(rows...))
 }
 
@@ -851,7 +851,7 @@ func tgRegions() string {
 		parts[i] = tgFlag(code) + " <code>" + code + "</code> " + regionCodes[code]
 	}
 	return "🗺 <b>Psiphon region codes</b> (or <code>ANY</code>)\n" + strings.Join(parts, "\n") +
-		"\n\nOpera: <code>EU</code> <code>AS</code> <code>AM</code> · WARP: no region · Hola and Hola + Opera: pick from the /add buttons"
+		"\n\nOpera: <code>EU</code> <code>AS</code> <code>AM</code> · WARP: no region · Hola and Hola + WARP: pick from the /add buttons"
 }
 
 func (c *tgCtx) sendBackup() {

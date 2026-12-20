@@ -210,9 +210,9 @@ Psiphon 和 Hola 只能指定出口国家，不能指定具体城市。
 | **WARP** | 是：自动为你创建免费匿名 Cloudflare 账号 | **不能**：由 Cloudflare 在你服务器附近提供出口 | 重启会创建新账号，通常意味着新 IP |
 | **Opera** | 是：Opera 浏览器的免费 VPN | 只有**欧洲、亚洲、美洲**（不是国家） | 数据中心 IP 的 HTTPS 代理，仅 TCP |
 | **Hola** | 是：Hola 扩展的免费代理 | 40 多个国家 | 数据中心 IP，非官方 |
-| **Hola + Opera** | 是 | 40 多个国家（Opera 地区自动选择） | Hola 通过专属的新 Opera 出口；数量不限，多一跳 |
+| **Hola + WARP** | 是 | 40 多个国家 | Hola 通过专属的 WARP 账号；数量不限，多一跳 |
 
-**直连的 Hola 每台服务器只能有一个**：Hola 会拒绝同一 IP 的第二条线路（`407 Auth Failed suspicious`）。更多请使用“Hola + Opera”：每条都会建立自己的 Opera 出口，并让 Hola 通过它连接。Opera 地区根据国家自动选择（欧洲、亚洲或美洲），以降低延迟。
+**直连的 Hola 每台服务器只能有一个**：Hola 会拒绝同一 IP 的第二条线路（`407 Auth Failed suspicious`）。更多请使用“Hola + WARP”：每条都会注册自己的 WARP 账号，并让 Hola 通过它连接，因此 Hola 看到的是 Cloudflare 地址而不是服务器地址。国家的选择与 Hola 相同。
 
 依赖后三者之前请注意：
 

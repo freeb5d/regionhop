@@ -43,7 +43,7 @@ var holaRegions = []regionChoice{
 
 // holaArgs is hola-proxy's command line. With viaPort set, every connection it
 // makes (including its registration) goes out through that local SOCKS5 proxy
-// (an Opera exit), so Hola sees that address instead of this server's.
+// (a WARP exit), so Hola sees that address instead of this server's.
 func holaArgs(t Tunnel, internalPort, viaPort int) []string {
 	args := []string{"-country", strings.ToLower(t.Region),
 		"-bind-address", fmt.Sprintf("%s:%d", loopbackListen, internalPort), "-proxy-type", "direct"}
@@ -55,7 +55,7 @@ func holaArgs(t Tunnel, internalPort, viaPort int) []string {
 
 // runHola runs hola-proxy and the SOCKS5 front for one location; it returns
 // when something it runs exits (systemd then restarts the unit). For
-// "Hola + Opera" it first starts an Opera exit of its own and puts Hola behind it.
+// "Hola + WARP" it first starts a WARP exit of its own and puts Hola behind it.
 func runHola(t Tunnel) error {
 	internal, err := freeLoopbackPort()
 	if err != nil {
@@ -67,25 +67,28 @@ func runHola(t Tunnel) error {
 	}
 	defer ln.Close()
 
-	var operaDone chan error // nil (never ready) when there is no Opera in front
+	var warpDone chan error // nil (never ready) when there is no WARP in front
 	viaPort := 0
-	if t.engine() == engineHolaOpera {
+	if t.engine() == engineHolaWarp {
 		if viaPort, err = freeLoopbackPort(); err != nil {
 			return err
 		}
-		opera := exec.Command(operaBinary, "-country", operaContinentFor(t.Region),
-			"-bind-address", fmt.Sprintf("%s:%d", loopbackListen, viaPort), "-socks-mode")
-		opera.Stdout, opera.Stderr = os.Stderr, os.Stderr
-		if err := opera.Start(); err != nil {
+		dir := filepath.Join(dataDir, t.Name)
+		if err := prepareWarpPort(dir, viaPort); err != nil {
 			return err
 		}
-		operaDone = make(chan error, 1)
-		go func() { operaDone <- opera.Wait() }()
-		defer func() { opera.Process.Kill() }()
-		if err := waitOperaListening(fmt.Sprintf("%s:%d", loopbackListen, viaPort), operaDone, 2*time.Minute); err != nil {
-			return fmt.Errorf("the Opera exit in front of Hola did not start: %w", err)
+		warp := exec.Command(warpBinary, "run", "-c", filepath.Join(dir, "xray.json"))
+		warp.Stdout, warp.Stderr = os.Stderr, os.Stderr
+		if err := warp.Start(); err != nil {
+			return err
 		}
-		log.Printf("hola: Opera exit (%s) ready on 127.0.0.1:%d", operaContinentFor(t.Region), viaPort)
+		warpDone = make(chan error, 1)
+		go func() { warpDone <- warp.Wait() }()
+		defer func() { warp.Process.Kill() }()
+		if err := waitPortListening(fmt.Sprintf("%s:%d", loopbackListen, viaPort), warpDone, 2*time.Minute); err != nil {
+			return fmt.Errorf("the WARP exit in front of Hola did not start: %w", err)
+		}
+		log.Printf("hola: WARP exit ready on 127.0.0.1:%d", viaPort)
 	}
 
 	cmd := exec.Command(holaBinary, holaArgs(t, internal, viaPort)...)
@@ -102,13 +105,14 @@ func runHola(t Tunnel) error {
 	select {
 	case err := <-done:
 		return fmt.Errorf("hola-proxy exited: %v", err)
-	case err := <-operaDone:
-		return fmt.Errorf("the Opera exit in front of Hola exited: %v", err)
+	case err := <-warpDone:
+		return fmt.Errorf("the WARP exit in front of Hola exited: %v", err)
 	case why := <-w.bad:
 		pause := holaPause(filepath.Join(dataDir, t.Name, "hola-restarts.json"), time.Now())
-		if w.bootstrap && t.engine() == engineHolaOpera {
-			// Hola banned this Opera exit, not our server: a fresh Opera exit
-			// is another address, so there is nothing to wait for.
+		if w.bootstrap && t.engine() == engineHolaWarp {
+			// Hola banned this WARP address, not our server: a new WARP account
+			// and endpoint is another address, so there is nothing to wait for.
+			forgetWarpAccount(t.Name)
 			pause = 20 * time.Second
 		}
 		log.Printf("hola: Hola is refusing this session (%s). Asking for a new one in %v.", why, pause)
@@ -120,9 +124,9 @@ func runHola(t Tunnel) error {
 	}
 }
 
-// waitOperaListening waits until something accepts connections on addr, giving up
+// waitPortListening waits until something accepts connections on addr, giving up
 // if `exited` reports the program died or the time runs out.
-func waitOperaListening(addr string, exited <-chan error, max time.Duration) error {
+func waitPortListening(addr string, exited <-chan error, max time.Duration) error {
 	deadline := time.Now().Add(max)
 	for time.Now().Before(deadline) {
 		select {
@@ -169,7 +173,7 @@ const (
 	holaWindow   = 5 * time.Minute
 	holaMinFails = 3 // and at least half of the recent connections
 	// hola-proxy retries "Configuration bootstrap error" once a second for ever
-	// when Hola refuses to register this IP (e.g. an Opera exit it has banned).
+	// when Hola refuses to register this IP (e.g. a WARP address it has banned).
 	holaMaxBoot = 20
 )
 
