@@ -13,6 +13,7 @@ import (
 	mrand "math/rand/v2"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -231,6 +232,51 @@ func serverHasIPv6() bool {
 	return true
 }
 
+// pickWorkingWarpEndpoint tries a few random endpoints and returns the first
+// that carries traffic, or the account's own endpoint if none does.
+func pickWorkingWarpEndpoint(bin string, acct *warpAccount) string {
+	for i := 0; i < 4; i++ {
+		if ep := randomWarpEndpoint(); warpEndpointWorks(bin, acct, ep) {
+			return ep
+		}
+	}
+	return acct.Endpoint
+}
+
+// warpEndpointWorks runs Xray for a moment with the endpoint and reports
+// whether a connection through it succeeds.
+func warpEndpointWorks(bin string, acct *warpAccount, endpoint string) bool {
+	port, err := freeLoopbackPort()
+	if err != nil {
+		return false
+	}
+	a := *acct
+	a.Endpoint = endpoint
+	body, err := json.Marshal(warpXrayConfig(&a, port))
+	if err != nil {
+		return false
+	}
+	f, err := os.CreateTemp("", "warp-probe-*.json")
+	if err != nil {
+		return false
+	}
+	defer os.Remove(f.Name())
+	f.Write(body)
+	f.Close()
+	cmd := exec.Command(bin, "run", "-c", f.Name())
+	if err := cmd.Start(); err != nil {
+		return false
+	}
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	addr := fmt.Sprintf("%s:%d", loopbackListen, port)
+	for deadline := time.Now().Add(12 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		if probeTCP(addr).OK {
+			return true
+		}
+	}
+	return false
+}
+
 // warpXrayConfig is the Xray config that exposes the account as a SOCKS5
 // proxy on 127.0.0.1:port.
 func warpXrayConfig(a *warpAccount, port int) map[string]any {
@@ -288,8 +334,12 @@ func prepareWarpPort(dir string, port int) error {
 		log.Printf("WARP: registered a new account")
 	}
 	// A new account alone often keeps the same exit address (it depends on
-	// which Cloudflare machine answers), so every start also tries another one.
-	acct.Endpoint = randomWarpEndpoint()
+	// which Cloudflare machine answers), so every start also tries another
+	// endpoint -- but only one that answers: most addresses in the ranges do
+	// not run WARP. The registered endpoint is the fallback.
+	if _, err := os.Stat(warpBinary); err == nil {
+		acct.Endpoint = pickWorkingWarpEndpoint(warpBinary, acct)
+	}
 	body, err := json.MarshalIndent(warpXrayConfig(acct, port), "", "  ")
 	if err != nil {
 		return err

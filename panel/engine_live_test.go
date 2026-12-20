@@ -100,7 +100,9 @@ func TestLiveEngines(t *testing.T) {
 		if err != nil {
 			t.Fatalf("registering a WARP account: %v", err)
 		}
-		acct.Endpoint = randomWarpEndpoint()
+		registered := acct.Endpoint
+		acct.Endpoint = pickWorkingWarpEndpoint(xb, acct)
+		t.Logf("WARP endpoint: %s (registered: %s)", acct.Endpoint, registered)
 		wAddr := freePort()
 		_, ps, _ := net.SplitHostPort(wAddr)
 		via, _ := strconv.Atoi(ps)
