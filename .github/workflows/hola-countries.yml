@@ -1,0 +1,28 @@
+name: Hola countries check
+
+# Manual only: asks Hola for every country regionhop offers and prints where the
+# exit really is. Hola can serve a listed country from somewhere else.
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Checkout hola-proxy (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: snawoot-proxies-forks/hola-proxy
+          ref: 0da041d7844a9ed4b14a97c20dcafbb83583d493
+          path: hola-proxy
+      - name: Ask Hola for every country
+        run: |
+          set -euo pipefail
+          (cd hola-proxy && go build -o "$RUNNER_TEMP/hola-proxy" .)
+          cd panel
+          REGIONHOP_LIVE_HOLA_COUNTRIES=1 HOLA_BIN="$RUNNER_TEMP/hola-proxy" \
+            go test -v -count=1 -timeout 60m -run TestLiveHolaCountries ./... | grep -E "asked|FAIL|ok "
