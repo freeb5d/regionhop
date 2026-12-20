@@ -271,3 +271,18 @@ func TestHolaPauseBacksOff(t *testing.T) {
 		t.Errorf("first pause = %v", d)
 	}
 }
+
+func TestHolaWatchBootstrapLoop(t *testing.T) {
+	w := newHolaWatch(io.Discard)
+	for i := 0; i < holaMaxBoot; i++ {
+		w.note("CRED ERROR credservice.go:32: Configuration bootstrap error: temporary ban detected.", time.Now())
+	}
+	select {
+	case <-w.bad:
+		if !w.bootstrap {
+			t.Fatal("bootstrap flag not set")
+		}
+	default:
+		t.Fatal("watchdog did not fire on a bootstrap loop")
+	}
+}

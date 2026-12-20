@@ -106,6 +106,11 @@ func runHola(t Tunnel) error {
 		return fmt.Errorf("the Opera exit in front of Hola exited: %v", err)
 	case why := <-w.bad:
 		pause := holaPause(filepath.Join(dataDir, t.Name, "hola-restarts.json"), time.Now())
+		if w.bootstrap && t.engine() == engineHolaOpera {
+			// Hola banned this Opera exit, not our server: a fresh Opera exit
+			// is another address, so there is nothing to wait for.
+			pause = 20 * time.Second
+		}
 		log.Printf("hola: Hola is refusing this session (%s). Asking for a new one in %v.", why, pause)
 		cmd.Process.Kill()
 		<-done
@@ -150,17 +155,22 @@ type holaEvent struct {
 }
 
 type holaWatch struct {
-	out    io.Writer
-	mu     sync.Mutex
-	buf    []byte
-	events []holaEvent
-	fired  bool
-	bad    chan string // gets one message when the session looks dead
+	out       io.Writer
+	mu        sync.Mutex
+	buf       []byte
+	events    []holaEvent
+	fired     bool
+	bad       chan string // gets one message when the session looks dead
+	boot      int         // "Configuration bootstrap error" lines since the last connection
+	bootstrap bool        // the session never got started (as opposed to being refused later)
 }
 
 const (
 	holaWindow   = 5 * time.Minute
 	holaMinFails = 3 // and at least half of the recent connections
+	// hola-proxy retries "Configuration bootstrap error" once a second for ever
+	// when Hola refuses to register this IP (e.g. an Opera exit it has banned).
+	holaMaxBoot = 20
 )
 
 func newHolaWatch(out io.Writer) *holaWatch { return &holaWatch{out: out, bad: make(chan string, 1)} }
@@ -189,7 +199,15 @@ func (w *holaWatch) Write(p []byte) (int, error) {
 // and one that fails also logs "Can't satisfy CONNECT request".
 func (w *holaWatch) note(line string, now time.Time) {
 	switch {
+	case strings.Contains(line, "Configuration bootstrap error"):
+		w.boot++
+		if !w.fired && w.boot >= holaMaxBoot {
+			w.fired, w.bootstrap = true, true
+			w.bad <- fmt.Sprintf("Hola would not register a session (%d bootstrap errors in a row)", w.boot)
+		}
+		return
 	case strings.Contains(line, "Request:") && strings.Contains(line, "CONNECT"):
+		w.boot = 0
 		w.events = append(w.events, holaEvent{now, false})
 	case strings.Contains(line, "Can't satisfy CONNECT request"):
 		w.events = append(w.events, holaEvent{now, true})
