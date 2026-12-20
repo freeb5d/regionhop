@@ -247,7 +247,7 @@ func pickWorkingWarpEndpoint(bin string, acct *warpAccount) string {
 }
 
 // warpEndpointWorks runs Xray for a moment with the endpoint and reports
-// whether a connection through it succeeds.
+// whether a request through it gets an answer.
 func warpEndpointWorks(bin string, acct *warpAccount, endpoint string) bool {
 	port, err := freeLoopbackPort()
 	if err != nil {
@@ -273,7 +273,9 @@ func warpEndpointWorks(bin string, acct *warpAccount, endpoint string) bool {
 	defer func() { cmd.Process.Kill(); cmd.Wait() }()
 	addr := fmt.Sprintf("%s:%d", loopbackListen, port)
 	for deadline := time.Now().Add(12 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
-		if probeTCP(addr).OK {
+		// A real request: Xray's SOCKS port accepts a connection before the
+		// tunnel behind it works, so only an answer proves the endpoint is alive.
+		if probeHTTP(addr).OK {
 			return true
 		}
 	}
