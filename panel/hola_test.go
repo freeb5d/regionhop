@@ -286,3 +286,11 @@ func TestHolaWatchBootstrapLoop(t *testing.T) {
 		t.Fatal("watchdog did not fire on a bootstrap loop")
 	}
 }
+
+func TestHolaWarpPause(t *testing.T) {
+	for in, want := range map[time.Duration]time.Duration{5 * time.Minute: 20 * time.Second, 10 * time.Minute: 40 * time.Second, 15 * time.Minute: time.Minute} {
+		if got := holaWarpPause(in); got != want {
+			t.Errorf("holaWarpPause(%v) = %v, want %v", in, got, want)
+		}
+	}
+}

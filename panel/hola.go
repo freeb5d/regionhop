@@ -115,11 +115,12 @@ func runHola(t Tunnel) error {
 		return fmt.Errorf("the WARP exit in front of Hola exited: %v", err)
 	case why := <-w.bad:
 		pause := holaPause(filepath.Join(dataDir, t.Name, "hola-restarts.json"), time.Now())
-		if w.bootstrap && t.engine() == engineHolaWarp {
-			// Hola banned this WARP address, not our server: a new WARP account
-			// and endpoint is another address, so there is nothing to wait for.
+		if t.engine() == engineHolaWarp {
+			// Hola refused this WARP address (many people share them), not our
+			// server: a new WARP account and endpoint is another address, so
+			// there is little to wait for.
 			forgetWarpAccount(t.Name)
-			pause = 20 * time.Second
+			pause = holaWarpPause(pause)
 		}
 		log.Printf("hola: Hola is refusing this session (%s). Asking for a new one in %v.", why, pause)
 		cmd.Process.Kill()
@@ -242,6 +243,11 @@ func (w *holaWatch) note(line string, now time.Time) {
 		w.bad <- fmt.Sprintf("%d of the last %d connections failed", fails, requests)
 	}
 }
+
+// holaWarpPause shortens the wait for Hola + WARP: the 5/10/15 minutes of a
+// direct Hola become 20/40/60 seconds, because the next try comes from another
+// address.
+func holaWarpPause(direct time.Duration) time.Duration { return direct / 15 }
 
 // A variable so the CI test doesn't wait minutes. Hola's limit is per IP, so
 // asking again soon does not help and can make it worse.
