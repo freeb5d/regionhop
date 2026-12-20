@@ -189,7 +189,7 @@ other engines: **Opera** has three regions, `EU` (Europe), `AS` (Asia) and `AM`
 (the Americas); **WARP** has no choice (Cloudflare serves the exit near your
 server). Psiphon also has **Any (no preference)**, which lets Psiphon choose.
 
-Psiphon: 29 countries · Hola: 41 countries · offered by both: 26.
+Psiphon: 29 countries · Hola: 49 countries · offered by both: 26.
 
 **Europe 🌍**
 
@@ -217,6 +217,7 @@ Psiphon: 29 countries · Hola: 41 countries · offered by both: 26.
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f3-1f1f1.svg" width="20" alt="NL"> | Netherlands | `NL` | Psiphon, Hola |
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f3-1f1f4.svg" width="20" alt="NO"> | Norway | `NO` | Psiphon, Hola |
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f5-1f1f1.svg" width="20" alt="PL"> | Poland | `PL` | Psiphon, Hola |
+| <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f5-1f1f9.svg" width="20" alt="PT"> | Portugal | `PT` | Hola |
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f7-1f1f4.svg" width="20" alt="RO"> | Romania | `RO` | Psiphon, Hola |
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f7-1f1f8.svg" width="20" alt="RS"> | Serbia | `RS` | Psiphon |
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f7-1f1fa.svg" width="20" alt="RU"> | Russia | `RU` | Hola |
@@ -227,12 +228,16 @@ Psiphon: 29 countries · Hola: 41 countries · offered by both: 26.
 
 | | Region | Code | Engines |
 |---|---|---|---|
+| <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e6-1f1ea.svg" width="20" alt="AE"> | United Arab Emirates | `AE` | Hola |
+| <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e7-1f1e9.svg" width="20" alt="BD"> | Bangladesh | `BD` | Hola |
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ed-1f1f0.svg" width="20" alt="HK"> | Hong Kong | `HK` | Hola |
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ee-1f1e9.svg" width="20" alt="ID"> | Indonesia | `ID` | Psiphon, Hola |
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ee-1f1f1.svg" width="20" alt="IL"> | Israel | `IL` | Hola |
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ee-1f1f3.svg" width="20" alt="IN"> | India | `IN` | Psiphon, Hola |
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ef-1f1f5.svg" width="20" alt="JP"> | Japan | `JP` | Psiphon, Hola |
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f0-1f1f7.svg" width="20" alt="KR"> | South Korea | `KR` | Hola |
+| <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f5-1f1ed.svg" width="20" alt="PH"> | Philippines | `PH` | Hola |
+| <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f8-1f1e6.svg" width="20" alt="SA"> | Saudi Arabia | `SA` | Hola |
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f8-1f1ec.svg" width="20" alt="SG"> | Singapore | `SG` | Psiphon, Hola |
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f9-1f1f7.svg" width="20" alt="TR"> | Turkey | `TR` | Hola |
 
@@ -252,6 +257,8 @@ Psiphon: 29 countries · Hola: 41 countries · offered by both: 26.
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e7-1f1f7.svg" width="20" alt="BR"> | Brazil | `BR` | Psiphon, Hola |
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e8-1f1f1.svg" width="20" alt="CL"> | Chile | `CL` | Hola |
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e8-1f1f4.svg" width="20" alt="CO"> | Colombia | `CO` | Hola |
+| <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f5-1f1ea.svg" width="20" alt="PE"> | Peru | `PE` | Hola |
+| <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1fb-1f1ea.svg" width="20" alt="VE"> | Venezuela | `VE` | Hola |
 
 **Oceania 🌏**
 
@@ -259,6 +266,12 @@ Psiphon: 29 countries · Hola: 41 countries · offered by both: 26.
 |---|---|---|---|
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e6-1f1fa.svg" width="20" alt="AU"> | Australia | `AU` | Psiphon, Hola |
 | <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1f3-1f1ff.svg" width="20" alt="NZ"> | New Zealand | `NZ` | Hola |
+
+**Africa 🌍**
+
+| | Region | Code | Engines |
+|---|---|---|---|
+| <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ea-1f1ec.svg" width="20" alt="EG"> | Egypt | `EG` | Hola |
 
 Psiphon and Hola pick the exit country only, not a specific city.
 

@@ -30,15 +30,15 @@ import (
 // Countries Hola offers (its client's own list); the code is lower-cased when
 // passed on.
 var holaRegions = []regionChoice{
-	{"AR", "Argentina"}, {"AT", "Austria"}, {"AU", "Australia"}, {"BE", "Belgium"}, {"BG", "Bulgaria"},
+	{"AE", "United Arab Emirates"}, {"AR", "Argentina"}, {"AT", "Austria"}, {"AU", "Australia"}, {"BD", "Bangladesh"}, {"BE", "Belgium"}, {"BG", "Bulgaria"},
 	{"BR", "Brazil"}, {"CA", "Canada"}, {"CH", "Switzerland"}, {"CL", "Chile"}, {"CO", "Colombia"},
-	{"CZ", "Czechia"}, {"DE", "Germany"}, {"DK", "Denmark"}, {"ES", "Spain"}, {"FI", "Finland"},
+	{"CZ", "Czechia"}, {"DE", "Germany"}, {"DK", "Denmark"}, {"EG", "Egypt"}, {"ES", "Spain"}, {"FI", "Finland"},
 	{"FR", "France"}, {"GB", "United Kingdom"}, {"GR", "Greece"}, {"HK", "Hong Kong"}, {"HR", "Croatia"},
 	{"HU", "Hungary"}, {"ID", "Indonesia"}, {"IE", "Ireland"}, {"IL", "Israel"}, {"IN", "India"},
 	{"IS", "Iceland"}, {"IT", "Italy"}, {"JP", "Japan"}, {"KR", "South Korea"}, {"MX", "Mexico"},
-	{"NL", "Netherlands"}, {"NO", "Norway"}, {"NZ", "New Zealand"}, {"PL", "Poland"}, {"RO", "Romania"},
-	{"RU", "Russia"}, {"SE", "Sweden"}, {"SG", "Singapore"}, {"SK", "Slovakia"}, {"TR", "Turkey"},
-	{"US", "United States"},
+	{"NL", "Netherlands"}, {"NO", "Norway"}, {"NZ", "New Zealand"}, {"PE", "Peru"}, {"PH", "Philippines"}, {"PL", "Poland"}, {"RO", "Romania"},
+	{"PT", "Portugal"}, {"RU", "Russia"}, {"SA", "Saudi Arabia"}, {"SE", "Sweden"}, {"SG", "Singapore"}, {"SK", "Slovakia"}, {"TR", "Turkey"},
+	{"US", "United States"}, {"VE", "Venezuela"},
 }
 
 // holaArgs is hola-proxy's command line. With viaPort set, every connection it
