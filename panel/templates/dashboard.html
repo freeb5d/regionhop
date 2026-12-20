@@ -132,7 +132,74 @@
       o.textContent = r.Label;
       region.appendChild(o);
     });
+    flagSelect(region, engine.value === "opera");
     note.textContent = NOTES[engine.value] || "";
+  }
+  // A <select> cannot show pictures, so the region list is drawn as a small
+  // dropdown with a flag in front of each country. The real <select> stays
+  // (hidden) and is what the form submits.
+  var ui = null;
+  function flagImg(code, noFlags) {
+    var w = document.createElement("span");
+    w.className = "flagsel-flag";
+    if (noFlags) { w.textContent = code === "AS" ? "\uD83C\uDF0F" : code === "AM" ? "\uD83C\uDF0E" : "\uD83C\uDF0D"; return w; }
+    if (!/^[A-Z]{2}$/.test(code)) { w.textContent = "\uD83C\uDF0D"; return w; }
+    var img = document.createElement("img");
+    img.src = "https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/" +
+      (0x1F1E6 + code.charCodeAt(0) - 65).toString(16) + "-" + (0x1F1E6 + code.charCodeAt(1) - 65).toString(16) + ".svg";
+    img.alt = ""; img.width = 20; img.height = 15; img.loading = "lazy";
+    w.appendChild(img);
+    return w;
+  }
+  function flagSelect(sel, noFlags) {
+    if (ui) ui.remove();
+    sel.classList.add("flagsel-native");
+    ui = document.createElement("div");
+    ui.className = "flagsel";
+    var btn = document.createElement("button");
+    btn.type = "button"; btn.className = "flagsel-btn";
+    btn.setAttribute("aria-haspopup", "listbox");
+    var list = document.createElement("ul");
+    list.className = "flagsel-list"; list.setAttribute("role", "listbox"); list.hidden = true;
+    function show() {
+      var o = sel.options[sel.selectedIndex];
+      btn.textContent = "";
+      if (o) { btn.appendChild(flagImg(o.value, noFlags)); var t = document.createElement("span"); t.className = "flagsel-text"; t.textContent = o.textContent; btn.appendChild(t); }
+      var c = document.createElement("span"); c.className = "flagsel-caret"; c.textContent = "\u25BE"; btn.appendChild(c);
+    }
+    function close() { list.hidden = true; btn.setAttribute("aria-expanded", "false"); }
+    function pick(i) { sel.selectedIndex = i; show(); close(); btn.focus(); }
+    function move(d) {
+      var items = list.children, cur = Array.prototype.indexOf.call(items, document.activeElement);
+      var n = Math.max(0, Math.min(items.length - 1, (cur < 0 ? sel.selectedIndex : cur) + d));
+      items[n].focus();
+    }
+    Array.prototype.forEach.call(sel.options, function (o, i) {
+      var li = document.createElement("li");
+      li.setAttribute("role", "option"); li.tabIndex = -1;
+      li.appendChild(flagImg(o.value, noFlags));
+      var t = document.createElement("span"); t.textContent = o.textContent; li.appendChild(t);
+      li.addEventListener("click", function () { pick(i); });
+      li.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pick(i); }
+        else if (ev.key === "ArrowDown") { ev.preventDefault(); move(1); }
+        else if (ev.key === "ArrowUp") { ev.preventDefault(); move(-1); }
+        else if (ev.key === "Escape") { close(); btn.focus(); }
+      });
+      list.appendChild(li);
+    });
+    btn.addEventListener("click", function () {
+      if (!list.hidden) { close(); return; }
+      list.hidden = false; btn.setAttribute("aria-expanded", "true");
+      var cur = list.children[sel.selectedIndex]; if (cur) cur.focus();
+    });
+    btn.addEventListener("keydown", function (ev) {
+      if (ev.key === "ArrowDown" && list.hidden) { ev.preventDefault(); btn.click(); }
+    });
+    document.addEventListener("click", function (ev) { if (ui && !ui.contains(ev.target)) close(); });
+    ui.appendChild(btn); ui.appendChild(list);
+    sel.parentNode.insertBefore(ui, sel.nextSibling);
+    show();
   }
   engine.addEventListener("change", sync);
   window.addEventListener("pageshow", sync); // a restored form (back button) keeps the old choice

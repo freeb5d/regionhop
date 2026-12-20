@@ -175,6 +175,31 @@ select:focus {
 
 input::placeholder, textarea::placeholder { color: var(--text-faint); }
 
+/* Region dropdown with flags (a <select> cannot show pictures). */
+.flagsel { position: relative; }
+.flagsel-native { display: none; }
+.flagsel-btn {
+  width: 100%; display: flex; align-items: center; gap: 0.5rem; text-align: start;
+  padding: 0.55rem 0.7rem; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--bg); color: var(--text); font: inherit; font-size: 0.88rem; cursor: pointer;
+}
+.flagsel-btn:focus { outline: none; border-color: var(--accent); }
+.flagsel-text { flex: 1; }
+.flagsel-caret { color: var(--text-faint); }
+.flagsel-flag { display: inline-flex; width: 20px; justify-content: center; flex: none; }
+.flagsel-flag img { display: block; border-radius: 2px; }
+.flagsel-list {
+  position: absolute; z-index: 20; inset-inline: 0; top: calc(100% + 4px); margin: 0; padding: 0.25rem;
+  list-style: none; max-height: 18rem; overflow-y: auto; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--bg); box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+}
+.flagsel-list[hidden] { display: none; }
+.flagsel-list li {
+  display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.55rem; border-radius: 6px;
+  font-size: 0.88rem; cursor: pointer;
+}
+.flagsel-list li:hover, .flagsel-list li:focus { background: var(--accent-soft); outline: none; }
+
 textarea {
   resize: vertical;
   min-height: 4.5rem;

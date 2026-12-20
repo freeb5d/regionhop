@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +40,11 @@ var holaRegions = []regionChoice{
 	{"NL", "Netherlands"}, {"NO", "Norway"}, {"NZ", "New Zealand"}, {"PE", "Peru"}, {"PH", "Philippines"}, {"PL", "Poland"}, {"RO", "Romania"},
 	{"PT", "Portugal"}, {"RU", "Russia"}, {"SA", "Saudi Arabia"}, {"SE", "Sweden"}, {"SG", "Singapore"}, {"SK", "Slovakia"}, {"TR", "Turkey"},
 	{"US", "United States"}, {"VE", "Venezuela"},
+}
+
+// Shown in the panel and the bot in alphabetical order of the name.
+func init() {
+	sort.Slice(holaRegions, func(i, j int) bool { return holaRegions[i].Label < holaRegions[j].Label })
 }
 
 // holaArgs is hola-proxy's command line. With viaPort set, every connection it
