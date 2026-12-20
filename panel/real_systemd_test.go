@@ -257,6 +257,8 @@ func TestRealSystemdHolaWarpChain(t *testing.T) {
 	}
 	var hits atomic.Int32
 	fakeWarpAPI(t, false, &hits)
+	warpProbeEndpoints = false // the stand-in Xray is not a real proxy
+	defer func() { warpProbeEndpoints = true }()
 	hwDir := filepath.Join(dataDir, "citest-hw")
 	if err := os.MkdirAll(hwDir, 0o700); err != nil {
 		t.Fatal(err)

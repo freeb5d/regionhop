@@ -232,6 +232,9 @@ func serverHasIPv6() bool {
 	return true
 }
 
+// warpProbeEndpoints is switched off by tests that run a stand-in for Xray.
+var warpProbeEndpoints = true
+
 // pickWorkingWarpEndpoint tries a few random endpoints and returns the first
 // that carries traffic, or the account's own endpoint if none does.
 func pickWorkingWarpEndpoint(bin string, acct *warpAccount) string {
@@ -337,7 +340,7 @@ func prepareWarpPort(dir string, port int) error {
 	// which Cloudflare machine answers), so every start also tries another
 	// endpoint -- but only one that answers: most addresses in the ranges do
 	// not run WARP. The registered endpoint is the fallback.
-	if _, err := os.Stat(warpBinary); err == nil {
+	if _, err := os.Stat(warpBinary); err == nil && warpProbeEndpoints {
 		acct.Endpoint = pickWorkingWarpEndpoint(warpBinary, acct)
 	}
 	body, err := json.MarshalIndent(warpXrayConfig(acct, port), "", "  ")
