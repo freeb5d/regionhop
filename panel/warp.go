@@ -303,31 +303,62 @@ func prepareWarp(t Tunnel) error { return prepareWarpIn(filepath.Join(dataDir, t
 func prepareWarpIn(dir string, t Tunnel) error { return prepareWarpPort(dir, t.SocksPort) }
 
 // prepareWarpPort is prepareWarpIn with the SOCKS port the Xray config listens on.
+//
+// About one new account in ten never connects, on any address or port, so an
+// account no endpoint answers for is replaced instead of kept.
 func prepareWarpPort(dir string, port int) error {
 	path := filepath.Join(dir, "warp.json")
-	acct, err := loadWarpAccount(path)
+	for i := 0; i < warpAccountTries; i++ {
+		acct, err := warpAccountFor(path)
+		if err != nil {
+			return err
+		}
+		// A new account alone often keeps the same exit address (it depends on
+		// which Cloudflare machine answers), so every start also tries another
+		// endpoint -- but only one that answers.
+		if _, err := os.Stat(warpBinary); err == nil && warpProbeEndpoints {
+			acct.Endpoint = warpPickEndpoint(warpBinary, acct)
+		}
+		if acct.Endpoint != "" {
+			return writeWarpConfig(dir, acct, port)
+		}
+		log.Printf("WARP: no server answers for this account; trying a new one")
+		os.Remove(path)
+	}
+	log.Printf("WARP: %d accounts in a row got no answer; this server's network may block WARP (waiting %v before trying again)", warpAccountTries, warpDeadPause)
+	time.Sleep(warpDeadPause)
+	return fmt.Errorf("no WARP server answered")
+}
+
+const warpAccountTries = 3
+
+// Variables so tests can replace them.
+var (
+	warpDeadPause    = 2 * time.Minute // so a server that cannot reach WARP does not keep registering
+	warpPickEndpoint = pickWorkingWarpEndpoint
+)
+
+// warpAccountFor returns the saved account, or registers and saves a new one.
+func warpAccountFor(path string) (*warpAccount, error) {
+	if acct, err := loadWarpAccount(path); err == nil {
+		return acct, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	acct, err := warpRegister(ctx)
 	if err != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-		defer cancel()
-		if acct, err = warpRegister(ctx); err != nil {
-			log.Printf("%v (waiting %v before trying again)", err, warpRetryPause)
-			time.Sleep(warpRetryPause)
-			return err
-		}
-		if err := saveWarpAccount(path, acct); err != nil {
-			return err
-		}
-		log.Printf("WARP: registered a new account")
+		log.Printf("%v (waiting %v before trying again)", err, warpRetryPause)
+		time.Sleep(warpRetryPause)
+		return nil, err
 	}
-	// A new account alone often keeps the same exit address (it depends on
-	// which Cloudflare machine answers), so every start also tries another
-	// endpoint -- but only one that answers.
-	if _, err := os.Stat(warpBinary); err == nil && warpProbeEndpoints {
-		if acct.Endpoint = pickWorkingWarpEndpoint(warpBinary, acct); acct.Endpoint == "" {
-			// systemd starts the unit again in a few seconds, with other addresses.
-			return fmt.Errorf("no WARP server answered; this server's network may block WARP (UDP %s)", strings.Join(warpEndpointPorts, ", "))
-		}
+	if err := saveWarpAccount(path, acct); err != nil {
+		return nil, err
 	}
+	log.Printf("WARP: registered a new account")
+	return acct, nil
+}
+
+func writeWarpConfig(dir string, acct *warpAccount, port int) error {
 	body, err := json.MarshalIndent(warpXrayConfig(acct, port), "", "  ")
 	if err != nil {
 		return err

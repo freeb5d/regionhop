@@ -32,7 +32,7 @@ const (
 	engineHola    = "hola"
 	// Hola reached through a WARP account of its own, so Hola sees a Cloudflare
 	// address instead of this server's (Hola allows only one location per source IP).
-	engineHolaWarp = "hola-warp"
+	engineHolaWarp  = "hola-warp"
 	legacyHolaOpera = "hola-opera" // 1.30.0/1.30.1; runs as Hola + WARP now
 )
 
@@ -41,9 +41,11 @@ const (
 	psiphonBinary  = coreDir + "/ConsoleClient"
 	operaBinary    = coreDir + "/opera-proxy"
 	holaBinary     = coreDir + "/hola-proxy"
-	warpBinary     = coreDir + "/xray" // WARP runs as an Xray WireGuard outbound
 	loopbackListen = "127.0.0.1"
 )
+
+// WARP runs as an Xray WireGuard outbound. A variable so tests can replace it.
+var warpBinary = coreDir + "/xray"
 
 type engineInfo struct {
 	ID    string

@@ -162,20 +162,20 @@ func TestLiveEngines(t *testing.T) {
 	})
 }
 
-// Which of WARP's ports answer, for the record (needs the network).
-func TestLiveWarpPorts(t *testing.T) {
+// The way a location really starts WARP, against the real thing.
+func TestLiveWarpStart(t *testing.T) {
 	bin := os.Getenv("XRAY_BIN")
 	if os.Getenv("REGIONHOP_LIVE") != "1" || bin == "" {
 		t.Skip("REGIONHOP_LIVE or XRAY_BIN not set")
 	}
-	acct, err := warpRegister(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, port := range warpEndpointPorts {
-		ep := randomWarpEndpoint(port)
-		if !warpEndpointWorks(bin, acct, ep) {
-			t.Errorf("%s does not answer", ep)
+	old := warpBinary
+	warpBinary = bin
+	defer func() { warpBinary = old }()
+	for i := 0; i < 5; i++ {
+		start := time.Now()
+		if err := prepareWarpPort(t.TempDir(), 19053); err != nil {
+			t.Fatal(err)
 		}
+		t.Logf("start %d took %v", i+1, time.Since(start).Round(time.Second/10))
 	}
 }

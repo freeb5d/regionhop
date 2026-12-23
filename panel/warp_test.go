@@ -198,3 +198,43 @@ func TestRandomWarpEndpoint(t *testing.T) {
 		t.Errorf("only %d different endpoints in 200 tries", len(seen))
 	}
 }
+
+// An account that no WARP server answers for is thrown away for a new one; if
+// that keeps happening the start fails instead of registering forever.
+func TestDeadWarpAccountIsReplaced(t *testing.T) {
+	var hits atomic.Int32
+	fakeWarpAPI(t, false, &hits)
+	bin := filepath.Join(t.TempDir(), "xray")
+	if err := os.WriteFile(bin, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldBin, oldPick, oldPause := warpBinary, warpPickEndpoint, warpDeadPause
+	defer func() { warpBinary, warpPickEndpoint, warpDeadPause = oldBin, oldPick, oldPause }()
+	warpBinary, warpDeadPause = bin, 0
+
+	var first string
+	warpPickEndpoint = func(_ string, a *warpAccount) string {
+		if first == "" {
+			first = a.PrivateKey
+			return ""
+		}
+		return "192.0.2.9:500"
+	}
+	dir := t.TempDir()
+	if err := prepareWarpPort(dir, 19052); err != nil {
+		t.Fatal(err)
+	}
+	a, err := loadWarpAccount(filepath.Join(dir, "warp.json"))
+	if err != nil || a.PrivateKey == first || hits.Load() != 2 {
+		t.Errorf("the dead account was kept: %v hits=%d", err, hits.Load())
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "xray.json")); !strings.Contains(string(b), "192.0.2.9:500") {
+		t.Errorf("config: %s", b)
+	}
+
+	hits.Store(0)
+	warpPickEndpoint = func(string, *warpAccount) string { return "" }
+	if err := prepareWarpPort(t.TempDir(), 19052); err == nil || hits.Load() != warpAccountTries {
+		t.Errorf("err=%v hits=%d", err, hits.Load())
+	}
+}
