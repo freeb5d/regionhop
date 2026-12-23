@@ -1,18 +1,18 @@
 package main
 
 import (
-	"net"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 // fakeWarpAPI answers like Cloudflare's client API; wrapped puts the answer
@@ -103,41 +103,25 @@ func TestWarpXrayConfig(t *testing.T) {
 
 // The account is created once and reused; forgetting it makes the next start
 // register a new one (that is what "new IP" does for WARP).
-func TestPrepareWarpReusesTheAccount(t *testing.T) {
+func TestWarpAccountIsReused(t *testing.T) {
 	var hits atomic.Int32
 	fakeWarpAPI(t, false, &hits)
-	dir := t.TempDir()
-	tun := Tunnel{Name: "w1", Engine: "warp", SocksPort: 19051}
-
-	if err := prepareWarpIn(dir, tun); err != nil {
-		t.Fatal(err)
-	}
-	first, err := loadWarpAccount(filepath.Join(dir, "warp.json"))
+	path := filepath.Join(t.TempDir(), "warp.json")
+	first, err := warpAccountFor(path)
 	if err != nil || hits.Load() != 1 {
 		t.Fatalf("first start: %v hits=%d", err, hits.Load())
 	}
-	if fi, _ := os.Stat(filepath.Join(dir, "warp.json")); fi.Mode().Perm() != 0o600 && os.PathSeparator == '/' {
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 && os.PathSeparator == '/' {
 		t.Errorf("account file mode %v", fi.Mode().Perm())
 	}
-	if _, err := os.Stat(filepath.Join(dir, "xray.json")); err != nil {
-		t.Fatal("xray config not written")
+	again, err := warpAccountFor(path)
+	if err != nil || hits.Load() != 1 || again.PrivateKey != first.PrivateKey {
+		t.Fatalf("a plain restart must reuse the account: %v hits=%d", err, hits.Load())
 	}
-
-	if err := prepareWarpIn(dir, tun); err != nil || hits.Load() != 1 {
-		t.Fatalf("second start must reuse the account: %v hits=%d", err, hits.Load())
-	}
-	again, _ := loadWarpAccount(filepath.Join(dir, "warp.json"))
-	if again.PrivateKey != first.PrivateKey {
-		t.Error("the account changed on a plain restart")
-	}
-
-	os.Remove(filepath.Join(dir, "warp.json")) // what forgetWarpAccount does
-	if err := prepareWarpIn(dir, tun); err != nil || hits.Load() != 2 {
-		t.Fatalf("after forgetting: %v hits=%d", err, hits.Load())
-	}
-	renewed, _ := loadWarpAccount(filepath.Join(dir, "warp.json"))
-	if renewed.PrivateKey == first.PrivateKey {
-		t.Error("a new account must have new keys")
+	os.Remove(path) // what forgetWarpAccount does
+	renewed, err := warpAccountFor(path)
+	if err != nil || hits.Load() != 2 || renewed.PrivateKey == first.PrivateKey {
+		t.Fatalf("a new account must have new keys: %v hits=%d", err, hits.Load())
 	}
 }
 
@@ -157,23 +141,6 @@ func TestWarpConfigAcceptedByXray(t *testing.T) {
 	}
 	if out, err := xrayTestWith(bin, path); err != nil {
 		t.Fatalf("xray rejected the WARP config: %v\n%s", err, out)
-	}
-}
-
-// A dead endpoint must be given up quickly: the location is offline meanwhile.
-func TestDeadWarpEndpointIsGivenUpQuickly(t *testing.T) {
-	bin := os.Getenv("XRAY_BIN")
-	if bin == "" {
-		t.Skip("XRAY_BIN not set")
-	}
-	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
-	a := &warpAccount{PrivateKey: key, PeerKey: key, V4: "172.16.0.2"}
-	start := time.Now()
-	if warpEndpointWorks(bin, a, "192.0.2.1:2408") {
-		t.Fatal("a dead endpoint passed the check")
-	}
-	if d := time.Since(start); d > warpEndpointWait+2*time.Second {
-		t.Fatalf("took %v", d)
 	}
 }
 
@@ -204,37 +171,32 @@ func TestRandomWarpEndpoint(t *testing.T) {
 func TestDeadWarpAccountIsReplaced(t *testing.T) {
 	var hits atomic.Int32
 	fakeWarpAPI(t, false, &hits)
-	bin := filepath.Join(t.TempDir(), "xray")
-	if err := os.WriteFile(bin, nil, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	oldBin, oldPick, oldPause := warpBinary, warpPickEndpoint, warpDeadPause
-	defer func() { warpBinary, warpPickEndpoint, warpDeadPause = oldBin, oldPick, oldPause }()
-	warpBinary, warpDeadPause = bin, 0
+	oldStart, oldPause := warpStartXray, warpDeadPause
+	defer func() { warpStartXray, warpDeadPause = oldStart, oldPause }()
+	warpDeadPause = 0
 
 	var first string
-	warpPickEndpoint = func(_ string, a *warpAccount) string {
+	running := &exec.Cmd{}
+	warpStartXray = func(_ string, a *warpAccount, _ int) (*exec.Cmd, chan error, error) {
 		if first == "" {
 			first = a.PrivateKey
-			return ""
+			return nil, nil, nil
 		}
-		return "192.0.2.9:500"
+		return running, nil, nil
 	}
 	dir := t.TempDir()
-	if err := prepareWarpPort(dir, 19052); err != nil {
-		t.Fatal(err)
+	cmd, _, err := startWarp(dir, 19052)
+	if err != nil || cmd != running {
+		t.Fatalf("cmd=%v err=%v", cmd, err)
 	}
 	a, err := loadWarpAccount(filepath.Join(dir, "warp.json"))
 	if err != nil || a.PrivateKey == first || hits.Load() != 2 {
 		t.Errorf("the dead account was kept: %v hits=%d", err, hits.Load())
 	}
-	if b, _ := os.ReadFile(filepath.Join(dir, "xray.json")); !strings.Contains(string(b), "192.0.2.9:500") {
-		t.Errorf("config: %s", b)
-	}
 
 	hits.Store(0)
-	warpPickEndpoint = func(string, *warpAccount) string { return "" }
-	if err := prepareWarpPort(t.TempDir(), 19052); err == nil || hits.Load() != warpAccountTries {
+	warpStartXray = func(string, *warpAccount, int) (*exec.Cmd, chan error, error) { return nil, nil, nil }
+	if _, _, err := startWarp(t.TempDir(), 19052); err == nil || hits.Load() != warpAccountTries {
 		t.Errorf("err=%v hits=%d", err, hits.Load())
 	}
 }

@@ -218,9 +218,7 @@ func runLocation(name string) error {
 			return err
 		}
 		if t.engine() == engineWarp {
-			if err := prepareWarp(t); err != nil {
-				return err
-			}
+			return runWarp(t) // tries several servers, so not a plain exec either
 		}
 		return execReplace(bin, args)
 	}

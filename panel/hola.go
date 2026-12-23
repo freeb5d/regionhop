@@ -12,8 +12,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -81,16 +81,10 @@ func runHola(t Tunnel) error {
 			return err
 		}
 		dir := filepath.Join(dataDir, t.Name)
-		if err := prepareWarpPort(dir, viaPort); err != nil {
+		var warp *exec.Cmd
+		if warp, warpDone, err = startWarp(dir, viaPort); err != nil {
 			return err
 		}
-		warp := exec.Command(warpBinary, "run", "-c", filepath.Join(dir, "xray.json"))
-		warp.Stdout, warp.Stderr = os.Stderr, os.Stderr
-		if err := warp.Start(); err != nil {
-			return err
-		}
-		warpDone = make(chan error, 1)
-		go func() { warpDone <- warp.Wait() }()
 		defer func() { warp.Process.Kill() }()
 		if err := waitPortListening(fmt.Sprintf("%s:%d", loopbackListen, viaPort), warpDone, 2*time.Minute); err != nil {
 			return fmt.Errorf("the WARP exit in front of Hola did not start: %w", err)

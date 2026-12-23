@@ -196,7 +196,8 @@ func withPrefix(addr string, bits int) string {
 
 // Cloudflare's WARP endpoint ranges. Different addresses in them are different
 // machines, which is what gives a restarted location another exit address.
-var warpEndpointNets = []string{"162.159.192.", "162.159.193.", "162.159.195.", "188.114.96.", "188.114.97.", "188.114.98.", "188.114.99."}
+// 162.159.192.x and .193.x are left out: many addresses there do not answer.
+var warpEndpointNets = []string{"162.159.195.", "188.114.96.", "188.114.97.", "188.114.98.", "188.114.99."}
 
 // The UDP ports WARP answers on. Some networks block 2408 and let others through.
 var warpEndpointPorts = []string{warpEndpointPort, "500", "1701", "4500"}
@@ -208,54 +209,44 @@ func randomWarpEndpoint(port string) string {
 // warpProbeEndpoints is switched off by tests that run a stand-in for Xray.
 var warpProbeEndpoints = true
 
-// pickWorkingWarpEndpoint tries a random endpoint on each of WARP's ports and
-// returns the first that carries traffic, or "" if none does. The location is
-// offline meanwhile, so all tries together take about 16 s at most.
-func pickWorkingWarpEndpoint(bin string, acct *warpAccount) string {
-	for _, port := range warpEndpointPorts {
-		ep := randomWarpEndpoint(port)
-		if warpEndpointWorks(bin, acct, ep) {
-			log.Printf("WARP: using endpoint %s", ep)
-			return ep
-		}
-		log.Printf("WARP: endpoint %s does not answer", ep)
-	}
-	return ""
-}
-
 // warpEndpointWait is how long one endpoint gets to answer; a working one
 // needs a second or two.
 const warpEndpointWait = 4 * time.Second
 
-// warpEndpointWorks runs Xray for a moment with the endpoint and reports
-// whether a request through it gets an answer.
-func warpEndpointWorks(bin string, acct *warpAccount, endpoint string) bool {
-	port, err := freeLoopbackPort()
-	if err != nil {
-		return false
-	}
-	a := *acct
-	a.Endpoint = endpoint
-	body, err := json.Marshal(warpXrayConfig(&a, port))
-	if err != nil {
-		return false
-	}
-	f, err := os.CreateTemp("", "warp-probe-*.json")
-	if err != nil {
-		return false
-	}
-	defer os.Remove(f.Name())
-	f.Write(body)
-	f.Close()
-	cmd := exec.Command(bin, "run", "-c", f.Name())
-	if err := cmd.Start(); err != nil {
-		return false
-	}
-	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+// startWarpXray runs Xray with the account on the first endpoint, one per WARP
+// port, that carries traffic. The process that passed the check is the one that
+// stays: a second connection with the same account does not always come up. It
+// returns nil if no endpoint answers; the caller is offline meanwhile, about
+// 16 s at most. done receives Xray's exit.
+func startWarpXray(dir string, acct *warpAccount, port int) (cmd *exec.Cmd, done chan error, err error) {
 	addr := fmt.Sprintf("%s:%d", loopbackListen, port)
+	for _, p := range warpEndpointPorts {
+		acct.Endpoint = randomWarpEndpoint(p)
+		if err := writeWarpConfig(dir, acct, port); err != nil {
+			return nil, nil, err
+		}
+		cmd := exec.Command(warpBinary, "run", "-c", filepath.Join(dir, "xray.json"))
+		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+		if err := cmd.Start(); err != nil {
+			return nil, nil, err
+		}
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		if !warpProbeEndpoints || warpAnswers(addr) {
+			log.Printf("WARP: using endpoint %s", acct.Endpoint)
+			return cmd, done, nil
+		}
+		cmd.Process.Kill()
+		<-done // so the port is free for the next one
+		log.Printf("WARP: endpoint %s does not answer", acct.Endpoint)
+	}
+	return nil, nil, nil
+}
+
+// warpAnswers waits for a real request through the proxy to be answered:
+// Xray's SOCKS port accepts a connection before the tunnel behind it works.
+func warpAnswers(addr string) bool {
 	for deadline := time.Now().Add(warpEndpointWait); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
-		// A real request: Xray's SOCKS port accepts a connection before the
-		// tunnel behind it works, so only an answer proves the endpoint is alive.
 		if probeHTTPWithin(addr, time.Until(deadline)).OK {
 			return true
 		}
@@ -295,48 +286,46 @@ func warpXrayConfig(a *warpAccount, port int) map[string]any {
 	}
 }
 
-// prepareWarp makes sure the location has an account and an Xray config on
-// disk before the unit execs Xray. On failure it waits before returning, so
-// systemd's restart does not hammer Cloudflare's registration API.
-func prepareWarp(t Tunnel) error { return prepareWarpIn(filepath.Join(dataDir, t.Name), t) }
-
-func prepareWarpIn(dir string, t Tunnel) error { return prepareWarpPort(dir, t.SocksPort) }
-
-// prepareWarpPort is prepareWarpIn with the SOCKS port the Xray config listens on.
-//
-// About one new account in ten never connects, on any address or port, so an
-// account no endpoint answers for is replaced instead of kept.
-func prepareWarpPort(dir string, port int) error {
+// startWarp starts the location's WARP exit as a SOCKS5 proxy on port,
+// registering an account first if there is none. An account that no endpoint
+// answers for is replaced instead of kept: some never connect. On failure it
+// waits before returning, so systemd's restart does not hammer Cloudflare's
+// registration API.
+func startWarp(dir string, port int) (*exec.Cmd, chan error, error) {
 	path := filepath.Join(dir, "warp.json")
 	for i := 0; i < warpAccountTries; i++ {
 		acct, err := warpAccountFor(path)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
-		// A new account alone often keeps the same exit address (it depends on
-		// which Cloudflare machine answers), so every start also tries another
-		// endpoint -- but only one that answers.
-		if _, err := os.Stat(warpBinary); err == nil && warpProbeEndpoints {
-			acct.Endpoint = warpPickEndpoint(warpBinary, acct)
-		}
-		if acct.Endpoint != "" {
-			return writeWarpConfig(dir, acct, port)
+		cmd, done, err := warpStartXray(dir, acct, port)
+		if err != nil || cmd != nil {
+			return cmd, done, err
 		}
 		log.Printf("WARP: no server answers for this account; trying a new one")
 		os.Remove(path)
 	}
 	log.Printf("WARP: %d accounts in a row got no answer; this server's network may block WARP (waiting %v before trying again)", warpAccountTries, warpDeadPause)
 	time.Sleep(warpDeadPause)
-	return fmt.Errorf("no WARP server answered")
+	return nil, nil, fmt.Errorf("no WARP server answered")
+}
+
+// runWarp is a WARP location's unit: it lives as long as Xray does.
+func runWarp(t Tunnel) error {
+	_, done, err := startWarp(filepath.Join(dataDir, t.Name), t.SocksPort)
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("xray exited: %v", <-done)
 }
 
 const warpAccountTries = 3
 
-// Variables so tests can replace them.
-var (
-	warpDeadPause    = 2 * time.Minute // so a server that cannot reach WARP does not keep registering
-	warpPickEndpoint = pickWorkingWarpEndpoint
-)
+// So a server that cannot reach WARP does not keep registering accounts. A
+// variable so tests can replace it.
+var warpDeadPause = 2 * time.Minute
+
+var warpStartXray = startWarpXray // replaced by tests
 
 // warpAccountFor returns the saved account, or registers and saves a new one.
 func warpAccountFor(path string) (*warpAccount, error) {
