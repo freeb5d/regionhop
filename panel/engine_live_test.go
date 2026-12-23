@@ -20,7 +20,7 @@ func TestLiveEngines(t *testing.T) {
 	}
 	check := func(t *testing.T, addr string, logs *bytes.Buffer) {
 		deadline := time.Now().Add(120 * time.Second)
-		for !probeHTTP(addr).OK {
+		for !probeReal(addr).OK { // 443: Hola refuses port 80
 			if time.Now().After(deadline) {
 				t.Fatalf("no traffic through %s after 120s\n--- engine output ---\n%s", addr, logs.String())
 			}
