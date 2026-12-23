@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	mrand "math/rand/v2"
 	"net/http"
 	"os"
@@ -199,35 +198,8 @@ func withPrefix(addr string, bits int) string {
 // machines, which is what gives a restarted location another exit address.
 var warpEndpointNets = []string{"162.159.192.", "162.159.193.", "162.159.195.", "188.114.96.", "188.114.97.", "188.114.98.", "188.114.99."}
 
-// pickWarpEndpoint picks a random endpoint; with v6, half of the picks are the
-// IPv6 twins of the same machines (162.159.192.N is 2606:4700:d0::a29f:c0NN),
-// which doubles the choice on servers that have IPv6.
-func pickWarpEndpoint(v6 bool) string {
-	n := mrand.IntN(len(warpEndpointNets))
-	last := 1 + mrand.IntN(254)
-	if v6 && mrand.IntN(2) == 0 {
-		net6 := warpEndpointNets6[mrand.IntN(len(warpEndpointNets6))]
-		return fmt.Sprintf("[%s%02x]:%s", net6[1], last, warpEndpointPort)
-	}
-	return fmt.Sprintf("%s%d:%s", warpEndpointNets[n], last, warpEndpointPort)
-}
-
-// IPv6 prefixes of the ranges that have one: the last byte of the IPv4 address
-// is the last byte here, after the "a29f:c0"/"a29f:c1" part.
-var warpEndpointNets6 = [][2]string{
-	{"162.159.192.", "2606:4700:d0::a29f:c0"},
-	{"162.159.193.", "2606:4700:d1::a29f:c1"},
-}
-
-// serverHasIPv6 reports whether this server can reach IPv6 destinations (a UDP
-// "connect" sends nothing; it only fails when there is no route).
-func serverHasIPv6() bool {
-	c, err := net.Dial("udp6", "[2606:4700:d0::a29f:c001]:"+warpEndpointPort)
-	if err != nil {
-		return false
-	}
-	c.Close()
-	return true
+func randomWarpEndpoint() string {
+	return fmt.Sprintf("%s%d:%s", warpEndpointNets[mrand.IntN(len(warpEndpointNets))], 1+mrand.IntN(254), warpEndpointPort)
 }
 
 // warpProbeEndpoints is switched off by tests that run a stand-in for Xray.
@@ -237,17 +209,13 @@ var warpProbeEndpoints = true
 // that carries traffic, or the account's own endpoint if none does. The
 // location is offline meanwhile, so all tries together take 16 s at most.
 func pickWorkingWarpEndpoint(bin string, acct *warpAccount) string {
-	v6 := serverHasIPv6()
 	for i := 0; i < 4; i++ {
-		ep := pickWarpEndpoint(v6)
+		ep := randomWarpEndpoint()
 		if warpEndpointWorks(bin, acct, ep) {
 			log.Printf("WARP: using endpoint %s", ep)
 			return ep
 		}
 		log.Printf("WARP: endpoint %s does not answer", ep)
-		if strings.HasPrefix(ep, "[") {
-			v6 = false // a server can have an IPv6 route that leads nowhere
-		}
 	}
 	log.Printf("WARP: using the account's own endpoint %s", acct.Endpoint)
 	return acct.Endpoint

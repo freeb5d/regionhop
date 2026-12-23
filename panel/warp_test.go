@@ -180,7 +180,7 @@ func TestDeadWarpEndpointIsGivenUpQuickly(t *testing.T) {
 func TestRandomWarpEndpoint(t *testing.T) {
 	seen := map[string]bool{}
 	for i := 0; i < 200; i++ {
-		e := pickWarpEndpoint(false)
+		e := randomWarpEndpoint()
 		host, port, err := net.SplitHostPort(e)
 		if err != nil || port != "2408" || net.ParseIP(host) == nil {
 			t.Fatalf("bad endpoint %q", e)
@@ -196,25 +196,5 @@ func TestRandomWarpEndpoint(t *testing.T) {
 	}
 	if len(seen) < 20 {
 		t.Errorf("only %d different endpoints in 200 tries", len(seen))
-	}
-}
-
-func TestPickWarpEndpointIPv6(t *testing.T) {
-	var v6 int
-	for i := 0; i < 400; i++ {
-		if e := pickWarpEndpoint(false); strings.HasPrefix(e, "[") {
-			t.Fatalf("IPv6 endpoint %q without IPv6", e)
-		}
-		e := pickWarpEndpoint(true)
-		if strings.HasPrefix(e, "[") {
-			v6++
-			host, port, err := net.SplitHostPort(e)
-			if err != nil || port != "2408" || net.ParseIP(host) == nil || !strings.HasPrefix(host, "2606:4700:d") {
-				t.Fatalf("bad IPv6 endpoint %q", e)
-			}
-		}
-	}
-	if v6 < 100 || v6 > 300 {
-		t.Errorf("%d of 400 picks were IPv6, want about half", v6)
 	}
 }
