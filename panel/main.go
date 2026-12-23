@@ -134,6 +134,7 @@ func main() {
 	startSSL()
 	a.startTelegram()
 	xuiSyncAsync()
+	go a.refreshUpstreamConfig()
 
 	// Everything is served under basePath (e.g. "/x7k9m2p4") when
 	// PANEL_PATH_PREFIX is set: a request to the bare "/" or "/login" then

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/url"
 	"os"
 	"os/exec"
@@ -119,11 +120,7 @@ func applyUpstreamService(s upstreamSettings) error {
 	if _, err := os.Stat(xrayBinary); err != nil {
 		return fmt.Errorf("Xray is not installed on this server (no prebuilt bundle for this architecture) — use SOCKS/HTTP mode instead")
 	}
-	outbound, err := parseV2RayOutbound(s.V2Ray)
-	if err != nil {
-		return err
-	}
-	body, err := json.MarshalIndent(buildXrayConfig(outbound, upstreamXrayPort), "", "  ")
+	body, err := upstreamXrayBody(s)
 	if err != nil {
 		return err
 	}
@@ -144,6 +141,36 @@ func applyUpstreamService(s upstreamSettings) error {
 	}
 	out, err := runSystemctlPrivileged("restart", upstreamUnit)
 	return wrapErr(out, err)
+}
+
+func upstreamXrayBody(s upstreamSettings) ([]byte, error) {
+	outbound, err := parseV2RayOutbound(s.V2Ray)
+	if err != nil {
+		return nil, err
+	}
+	return json.MarshalIndent(buildXrayConfig(outbound, upstreamXrayPort), "", "  ")
+}
+
+// refreshUpstreamConfig rewrites the saved Xray config at startup if this
+// version would write it differently: after an update the new Xray may not
+// accept what an older panel wrote.
+func (a *app) refreshUpstreamConfig() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s := loadUpstream()
+	if s.Mode != upstreamV2Ray {
+		return
+	}
+	want, err := upstreamXrayBody(s)
+	if err != nil {
+		return
+	}
+	if have, _ := os.ReadFile(upstreamXrayConfig); string(have) == string(want) {
+		return
+	}
+	if err := applyUpstreamService(s); err != nil {
+		log.Printf("upstream: %v", err)
+	}
 }
 
 // applyUpstream makes s the live upstream: service first (so a rejected
@@ -239,7 +266,38 @@ func parseV2RayOutbound(in string) (map[string]any, error) {
 		return nil, err
 	}
 	ob["tag"] = "proxy"
+	flattenOutboundSettings(ob)
 	return ob, nil
+}
+
+// flattenOutboundSettings turns the nested "vnext"/"servers" settings (in the
+// links' parsers here and in most configs people paste) into the flat form:
+// Xray 26.12 refuses to start with the nested one.
+func flattenOutboundSettings(ob map[string]any) {
+	settings, _ := ob["settings"].(map[string]any)
+	for _, key := range []string{"vnext", "servers"} {
+		list, _ := settings[key].([]any)
+		if len(list) == 0 {
+			continue
+		}
+		server, ok := list[0].(map[string]any)
+		if !ok {
+			continue
+		}
+		delete(settings, key)
+		for k, v := range server {
+			if k != "users" {
+				settings[k] = v
+			}
+		}
+		if users, _ := server["users"].([]any); len(users) > 0 {
+			if user, ok := users[0].(map[string]any); ok {
+				for k, v := range user {
+					settings[k] = v
+				}
+			}
+		}
+	}
 }
 
 func outboundFromJSON(in string) (map[string]any, error) {
