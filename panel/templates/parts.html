@@ -1,0 +1,8 @@
+{{/* Pieces shared by the pages. */}}
+{{define "theme-button"}}<button type="button" class="btn-ghost btn-sm theme-btn" data-auto="{{t .Lang "theme.auto"}}" data-light="{{t .Lang "theme.day"}}" data-dark="{{t .Lang "theme.night"}}"></button>{{end}}
+
+{{/* Phones only (see .tabbar in style.css); theme.js marks the current page. */}}
+{{define "tabbar"}}<nav class="tabbar">
+  <a href="{{url "/"}}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>{{t .Lang "nav.dashboard"}}</a>
+  <a href="{{url "/settings"}}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></svg>{{t .Lang "nav.credentials"}}</a>
+</nav>{{end}}

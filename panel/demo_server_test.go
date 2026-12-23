@@ -126,7 +126,7 @@ func TestDemoServer(t *testing.T) {
 		rec := &captureWriter{header: http.Header{}}
 		tmpl.ExecuteTemplate(rec, "dashboard.html", withLang(r, map[string]any{
 			"Tunnels": rows, "Regions": regions, "Engines": engineList, "EnginesJSON": template.JS(enginesJSON),
-			"CurrentVersion": "1.29.1", "CoreVersion": "a1b2c3d", "LatestVersion": "", "UpdateAvailable": false,
+			"CurrentVersion": "1.32.0", "CoreVersion": "a1b2c3d", "LatestVersion": "", "UpdateAvailable": false,
 		}))
 		// Run the tests the way a user would, so the page shows real results.
 		page := strings.Replace(rec.buf.String(), "</body>", `<script>

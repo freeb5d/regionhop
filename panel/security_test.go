@@ -97,3 +97,23 @@ func TestLoginThrottleAndPrune(t *testing.T) {
 		t.Fatalf("stale entries not pruned: %d left", n)
 	}
 }
+
+func TestPagesCarryTheTheme(t *testing.T) {
+	for _, lang := range []string{"en", "fa", "ar", "ru", "zh"} {
+		for _, page := range []string{"dashboard.html", "settings.html", "logs.html", "login.html"} {
+			data := credsTemplateData(psiphonCreds{}, false, "")
+			data["Lang"], data["Dir"] = lang, "ltr"
+			data["Name"], data["Logs"] = "nl", ""
+			var b strings.Builder
+			if err := tmpl.ExecuteTemplate(&b, page, data); err != nil {
+				t.Fatalf("%s: %v", page, err)
+			}
+			if !strings.Contains(b.String(), "/static/theme.js?v=") || !strings.Contains(b.String(), "theme-btn") || strings.Contains(b.String(), `"theme.auto"`) {
+				t.Errorf("%s %s lacks the theme switch", lang, page)
+			}
+		}
+	}
+	if _, err := staticFS.ReadFile("static/theme.js"); err != nil {
+		t.Error(err)
+	}
+}

@@ -85,6 +85,9 @@ var translations = map[string]map[string]string{
 	"en": {
 		"nav.credentials":             "Settings",
 		"nav.dashboard":               "Dashboard",
+		"theme.auto": "Auto",
+		"theme.day": "Day",
+		"theme.night": "Night",
 		"nav.logout":                  "Log out",
 		"tunnels.title":               "Tunnels",
 		"tunnels.desc": "Each location runs its own tunnel (Psiphon, WARP, Opera or Hola). SOCKS proxies are bound to 127.0.0.1 on this server only — never reachable from outside.",
@@ -258,6 +261,9 @@ var translations = map[string]map[string]string{
 	"fa": {
 		"nav.credentials":             "تنظیمات",
 		"nav.dashboard":               "داشبورد",
+		"theme.auto": "خودکار",
+		"theme.day": "روز",
+		"theme.night": "شب",
 		"nav.logout":                  "خروج",
 		"tunnels.title":               "تونل‌ها",
 		"tunnels.desc": "هر لوکیشن، تونل مخصوص به خودش را اجرا می‌کند (Psiphon، WARP، Opera یا Hola). پراکسی‌های SOCKS فقط روی 127.0.0.1 این سرور باز هستند — هرگز از بیرون در دسترس نیستند.",
@@ -431,6 +437,9 @@ var translations = map[string]map[string]string{
 	"ar": {
 		"nav.credentials":             "الإعدادات",
 		"nav.dashboard":               "لوحة التحكم",
+		"theme.auto": "تلقائي",
+		"theme.day": "نهار",
+		"theme.night": "ليل",
 		"nav.logout":                  "تسجيل الخروج",
 		"tunnels.title":               "الأنفاق",
 		"tunnels.desc": "يشغّل كل موقع نفقه الخاص (Psiphon أو WARP أو Opera أو Hola). وكلاء SOCKS مرتبطون فقط بـ 127.0.0.1 على هذا الخادم — لا يمكن الوصول إليهم من الخارج أبدًا.",
@@ -604,6 +613,9 @@ var translations = map[string]map[string]string{
 	"ru": {
 		"nav.credentials":             "Настройки",
 		"nav.dashboard":               "Панель",
+		"theme.auto": "Авто",
+		"theme.day": "День",
+		"theme.night": "Ночь",
 		"nav.logout":                  "Выйти",
 		"tunnels.title":               "Туннели",
 		"tunnels.desc": "Каждая локация запускает собственный туннель (Psiphon, WARP, Opera или Hola). SOCKS-прокси привязаны только к 127.0.0.1 этого сервера — недоступны снаружи.",
@@ -777,6 +789,9 @@ var translations = map[string]map[string]string{
 	"zh": {
 		"nav.credentials":             "设置",
 		"nav.dashboard":               "仪表盘",
+		"theme.auto": "自动",
+		"theme.day": "白天",
+		"theme.night": "夜间",
 		"nav.logout":                  "退出登录",
 		"tunnels.title":               "隧道",
 		"tunnels.desc": "每条线路都运行自己独立的隧道（Psiphon、WARP、Opera 或 Hola）。SOCKS 代理仅绑定在本服务器的 127.0.0.1 上——永远无法从外部访问。",

@@ -10,12 +10,14 @@ cd panel && DEMO_ADDR=127.0.0.1:8099 go test -count=1 -timeout 60m -run DemoServ
 
 # 2. take a screenshot with any Chromium browser, headless (Edge or Chrome)
 msedge --headless=new --hide-scrollbars --force-device-scale-factor=1 \
-  --window-size=1280,968 --virtual-time-budget=10000 \
+  --window-size=1280,1000 --virtual-time-budget=10000 \
   --screenshot=dashboard.png "http://127.0.0.1:8099/?lang=en"
 ```
 
 - `/` is the dashboard; it runs "Test all" by itself. `?mode=google` opens the
   Google tab first. `/settings` is the Settings page (make the window tall, then
   crop the cards you want). `?lang=fa|ar|ru|zh` switches the language.
-- Compress with a 256-colour palette (the UI is flat colours): each image stays
-  around 20 to 40 KB.
+- Three images are used: `dashboard.png` (night, 1280x1000), `dashboard-light.png`
+  (day, same size) and `dashboard-mobile.png` (night, 500x1000). Pick the theme
+  with `--blink-settings=preferredColorScheme=0` (night) or `=1` (day).
+- Save them as full-colour PNG: a 256-colour palette spoils the glass gradients.
