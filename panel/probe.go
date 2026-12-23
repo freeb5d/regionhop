@@ -122,8 +122,10 @@ func probeTCP(socksAddr string) probeResult {
 // probeHTTP sends a real plain-HTTP GET through the tunnel and waits for a
 // response, measuring the full request/response round trip (not just the
 // connection setup).
-func probeHTTP(socksAddr string) probeResult {
-	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+func probeHTTP(socksAddr string) probeResult { return probeHTTPWithin(socksAddr, probeTimeout) }
+
+func probeHTTPWithin(socksAddr string, timeout time.Duration) probeResult {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	start := time.Now()
 	conn, err := socks5Connect(ctx, socksAddr, probeTargetHost, 80)

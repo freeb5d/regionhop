@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // fakeWarpAPI answers like Cloudflare's client API; wrapped puts the answer
@@ -159,10 +160,27 @@ func TestWarpConfigAcceptedByXray(t *testing.T) {
 	}
 }
 
+// A dead endpoint must be given up quickly: the location is offline meanwhile.
+func TestDeadWarpEndpointIsGivenUpQuickly(t *testing.T) {
+	bin := os.Getenv("XRAY_BIN")
+	if bin == "" {
+		t.Skip("XRAY_BIN not set")
+	}
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	a := &warpAccount{PrivateKey: key, PeerKey: key, V4: "172.16.0.2"}
+	start := time.Now()
+	if warpEndpointWorks(bin, a, "192.0.2.1:2408") {
+		t.Fatal("a dead endpoint passed the check")
+	}
+	if d := time.Since(start); d > warpEndpointWait+2*time.Second {
+		t.Fatalf("took %v", d)
+	}
+}
+
 func TestRandomWarpEndpoint(t *testing.T) {
 	seen := map[string]bool{}
 	for i := 0; i < 200; i++ {
-		e := randomWarpEndpoint()
+		e := pickWarpEndpoint(false)
 		host, port, err := net.SplitHostPort(e)
 		if err != nil || port != "2408" || net.ParseIP(host) == nil {
 			t.Fatalf("bad endpoint %q", e)

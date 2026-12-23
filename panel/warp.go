@@ -199,8 +199,6 @@ func withPrefix(addr string, bits int) string {
 // machines, which is what gives a restarted location another exit address.
 var warpEndpointNets = []string{"162.159.192.", "162.159.193.", "162.159.195.", "188.114.96.", "188.114.97.", "188.114.98.", "188.114.99."}
 
-func randomWarpEndpoint() string { return pickWarpEndpoint(serverHasIPv6()) }
-
 // pickWarpEndpoint picks a random endpoint; with v6, half of the picks are the
 // IPv6 twins of the same machines (162.159.192.N is 2606:4700:d0::a29f:c0NN),
 // which doubles the choice on servers that have IPv6.
@@ -236,15 +234,28 @@ func serverHasIPv6() bool {
 var warpProbeEndpoints = true
 
 // pickWorkingWarpEndpoint tries a few random endpoints and returns the first
-// that carries traffic, or the account's own endpoint if none does.
+// that carries traffic, or the account's own endpoint if none does. The
+// location is offline meanwhile, so all tries together take 16 s at most.
 func pickWorkingWarpEndpoint(bin string, acct *warpAccount) string {
+	v6 := serverHasIPv6()
 	for i := 0; i < 4; i++ {
-		if ep := randomWarpEndpoint(); warpEndpointWorks(bin, acct, ep) {
+		ep := pickWarpEndpoint(v6)
+		if warpEndpointWorks(bin, acct, ep) {
+			log.Printf("WARP: using endpoint %s", ep)
 			return ep
 		}
+		log.Printf("WARP: endpoint %s does not answer", ep)
+		if strings.HasPrefix(ep, "[") {
+			v6 = false // a server can have an IPv6 route that leads nowhere
+		}
 	}
+	log.Printf("WARP: using the account's own endpoint %s", acct.Endpoint)
 	return acct.Endpoint
 }
+
+// warpEndpointWait is how long one endpoint gets to answer; a working one
+// needs a second or two.
+const warpEndpointWait = 4 * time.Second
 
 // warpEndpointWorks runs Xray for a moment with the endpoint and reports
 // whether a request through it gets an answer.
@@ -272,10 +283,10 @@ func warpEndpointWorks(bin string, acct *warpAccount, endpoint string) bool {
 	}
 	defer func() { cmd.Process.Kill(); cmd.Wait() }()
 	addr := fmt.Sprintf("%s:%d", loopbackListen, port)
-	for deadline := time.Now().Add(12 * time.Second); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+	for deadline := time.Now().Add(warpEndpointWait); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
 		// A real request: Xray's SOCKS port accepts a connection before the
 		// tunnel behind it works, so only an answer proves the endpoint is alive.
-		if probeHTTP(addr).OK {
+		if probeHTTPWithin(addr, time.Until(deadline)).OK {
 			return true
 		}
 	}
