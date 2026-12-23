@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -169,7 +170,9 @@ type holaWatch struct {
 	out       io.Writer
 	mu        sync.Mutex
 	buf       []byte
-	events    []holaEvent
+	events    []holaEvent // of the last holaWindow; requests and fails count them
+	requests  int
+	fails     int
 	fired     bool
 	bad       chan string // gets one message when the session looks dead
 	boot      int         // "Configuration bootstrap error" lines since the last connection
@@ -186,24 +189,34 @@ const (
 
 func newHolaWatch(out io.Writer) *holaWatch { return &holaWatch{out: out, bad: make(chan string, 1)} }
 
-// Write passes everything through to out and reads it line by line.
+// Write reads the log line by line and passes it on to out, except the line
+// hola-proxy prints for every single connection: under real traffic that is
+// most of the journal, and it lists the visited sites.
 func (w *holaWatch) Write(p []byte) (int, error) {
-	n, err := w.out.Write(p)
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.buf = append(w.buf, p...)
 	for {
 		i := bytes.IndexByte(w.buf, '\n')
 		if i < 0 {
 			break
 		}
-		w.note(string(w.buf[:i]), time.Now())
+		line := string(w.buf[:i+1])
+		w.note(line, time.Now())
+		if !isHolaRequest(line) {
+			io.WriteString(w.out, line)
+		}
 		w.buf = w.buf[i+1:]
 	}
 	if len(w.buf) > 8192 { // a runaway line without a newline
+		w.out.Write(w.buf)
 		w.buf = nil
 	}
-	w.mu.Unlock()
-	return n, err
+	return len(p), nil
+}
+
+func isHolaRequest(line string) bool {
+	return strings.Contains(line, "Request:") && strings.Contains(line, "CONNECT")
 }
 
 // note reads one log line (mu held). Every connection logs a "Request" line,
@@ -217,30 +230,29 @@ func (w *holaWatch) note(line string, now time.Time) {
 			w.bad <- fmt.Sprintf("Hola would not register a session (%d bootstrap errors in a row)", w.boot)
 		}
 		return
-	case strings.Contains(line, "Request:") && strings.Contains(line, "CONNECT"):
+	case isHolaRequest(line):
 		w.boot = 0
+		w.requests++
 		w.events = append(w.events, holaEvent{now, false})
 	case strings.Contains(line, "Can't satisfy CONNECT request"):
+		w.fails++
 		w.events = append(w.events, holaEvent{now, true})
 	default:
 		return
 	}
 	cut := 0
 	for cut < len(w.events) && now.Sub(w.events[cut].at) > holaWindow {
+		if w.events[cut].fail {
+			w.fails--
+		} else {
+			w.requests--
+		}
 		cut++
 	}
 	w.events = w.events[cut:]
-	requests, fails := 0, 0
-	for _, e := range w.events {
-		if e.fail {
-			fails++
-		} else {
-			requests++
-		}
-	}
-	if !w.fired && fails >= holaMinFails && fails*2 >= requests {
+	if !w.fired && w.fails >= holaMinFails && w.fails*2 >= w.requests {
 		w.fired = true
-		w.bad <- fmt.Sprintf("%d of the last %d connections failed", fails, requests)
+		w.bad <- fmt.Sprintf("%d of the last %d connections failed", w.fails, w.requests)
 	}
 }
 
@@ -287,8 +299,12 @@ func holaPause(path string, now time.Time) time.Duration {
 func serveSocksBridge(ln net.Listener, httpProxy string) {
 	for {
 		c, err := ln.Accept()
-		if err != nil {
+		if errors.Is(err, net.ErrClosed) {
 			return
+		}
+		if err != nil { // e.g. out of file descriptors for a moment: keep serving
+			time.Sleep(100 * time.Millisecond)
+			continue
 		}
 		go socksBridgeConn(c, httpProxy)
 	}

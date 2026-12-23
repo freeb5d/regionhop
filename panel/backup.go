@@ -184,11 +184,11 @@ func (a *app) handleBackupImport(w http.ResponseWriter, r *http.Request) {
 			result.Skipped[t.Name] = "already exists"
 			continue
 		}
-		if t.SocksPort < portBase || t.SocksPort > portMax || usedPorts[t.SocksPort] {
+		if t.SocksPort < portBase || t.SocksPort > portMax || usedPorts[t.SocksPort] || !portAvailable(t.SocksPort) {
 			result.Skipped[t.Name] = "port unavailable"
 			continue
 		}
-		if _, ok := findEngine(t.Engine); !ok || !engineRegionOK(t.engine(), t.Region) || !engineInstalled(t.engine()) {
+		if _, ok := findEngine(t.engine()); !ok || !engineRegionOK(t.engine(), t.Region) || !engineInstalled(t.engine()) {
 			result.Skipped[t.Name] = "unknown or unavailable engine or region"
 			continue
 		}
@@ -226,6 +226,8 @@ func (a *app) handleBackupImport(w http.ResponseWriter, r *http.Request) {
 			log.Printf("start %s after backup import: %v", name, err)
 		}
 	}
+
+	xuiSyncAsync()
 
 	data := credsTemplateData(a.creds, true, "")
 	data["ImportResult"] = result

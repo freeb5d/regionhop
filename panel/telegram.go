@@ -807,18 +807,30 @@ func (a *app) doAdd(c *tgCtx, engine, arg string) {
 	a.showDetail(c, name, "✅ Added and started. Connecting usually takes about a minute: press Refresh.")
 }
 
+// runningRows leaves out the locations someone stopped on purpose.
+func (a *app) runningRows() []row {
+	all, _ := a.buildRows()
+	var rows []row
+	for _, r := range all {
+		if r.Status != "inactive" {
+			rows = append(rows, r)
+		}
+	}
+	return rows
+}
+
 func (a *app) showRestartAllConfirm(c *tgCtx) {
-	rows, _ := a.buildRows()
+	rows := a.runningRows()
 	if len(rows) == 0 {
-		c.show("There are no locations to restart.", tgKB([]tgBtn{{"⬅ Menu", "m"}}))
+		c.show("There are no running locations to restart.", tgKB([]tgBtn{{"⬅ Menu", "m"}}))
 		return
 	}
-	c.show(fmt.Sprintf("🔄 <b>Restart all %d locations?</b>\nEach one reconnects with a new IP.", len(rows)),
+	c.show(fmt.Sprintf("🔄 <b>Restart all %d running locations?</b>\nEach one reconnects with a new IP.", len(rows)),
 		tgKB([]tgBtn{{"✅ Yes, restart all", "RY"}, {"✖ Cancel", "m"}}))
 }
 
 func (a *app) doRestartAll(c *tgCtx) {
-	rows, _ := a.buildRows()
+	rows := a.runningRows()
 	c.show(fmt.Sprintf("🔄 Restarting %d locations…", len(rows)), nil)
 	go func() {
 		failed := 0

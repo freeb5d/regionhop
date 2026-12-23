@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -70,8 +71,8 @@ func checkForUpdateNow() {
 // caches the result; the dashboard reads the cache so page loads never block
 // on a network call to GitHub.
 func startUpdateChecker(interval time.Duration) {
-	checkForUpdateNow()
 	go func() {
+		checkForUpdateNow() // not before serving: GitHub may be slow or unreachable
 		t := time.NewTicker(interval)
 		defer t.Stop()
 		for range t.C {
@@ -97,6 +98,9 @@ func fetchLatestVersion() (string, error) {
 		return "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK { // e.g. rate limited: keep the version known so far
+		return "", fmt.Errorf("GitHub answered %s", resp.Status)
+	}
 
 	var rel ghRelease
 	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {

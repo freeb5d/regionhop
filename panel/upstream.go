@@ -181,7 +181,7 @@ func (a *app) applyUpstream(s upstreamSettings) error {
 
 func buildXrayConfig(outbound map[string]any, port int) map[string]any {
 	return map[string]any{
-		"log": map[string]any{"loglevel": "warning"},
+		"log": map[string]any{"loglevel": "warning", "access": "none"},
 		"inbounds": []any{map[string]any{
 			"tag": "psiphon-in", "listen": "127.0.0.1", "port": port,
 			"protocol": "socks", "settings": map[string]any{"auth": "noauth", "udp": false},

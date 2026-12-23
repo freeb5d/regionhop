@@ -67,7 +67,7 @@ func TestLiveEngines(t *testing.T) {
 			t.Skip("OPERA_BIN not set")
 		}
 		addr := freePort()
-		logs := start(t, bin, "-country", "EU", "-bind-address", addr, "-socks-mode")
+		logs := start(t, bin, "-country", "EU", "-bind-address", addr, "-socks-mode", "-verbosity", "30")
 		check(t, addr, logs)
 	})
 

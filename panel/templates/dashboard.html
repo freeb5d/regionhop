@@ -196,11 +196,12 @@
     btn.addEventListener("keydown", function (ev) {
       if (ev.key === "ArrowDown" && list.hidden) { ev.preventDefault(); btn.click(); }
     });
-    document.addEventListener("click", function (ev) { if (ui && !ui.contains(ev.target)) close(); });
+    ui.closeList = close;
     ui.appendChild(btn); ui.appendChild(list);
     sel.parentNode.insertBefore(ui, sel.nextSibling);
     show();
   }
+  document.addEventListener("click", function (ev) { if (ui && !ui.contains(ev.target)) ui.closeList(); });
   engine.addEventListener("change", sync);
   window.addEventListener("pageshow", sync); // a restored form (back button) keeps the old choice
   sync();
@@ -218,7 +219,11 @@
     unknown: {{t .Lang "status.unknown"}}
   };
 
+  var shown = {}; // what each row shows now, so an unchanged one is left alone
   function applyUpdate(row) {
+    var now = JSON.stringify([row.Status, row.StatusClass, row.ExitRegion, row.ExitFlagURL]);
+    if (shown[row.Name] === now) return;
+    shown[row.Name] = now;
     var tr = document.querySelector('tr[data-tunnel="' + CSS.escape(row.Name) + '"]');
     if (!tr) return;
 
@@ -294,8 +299,9 @@
       var buttons = form.querySelectorAll("button");
       buttons.forEach(function (b) { b.disabled = true; });
 
-      fetch(form.action, { method: "POST", credentials: "same-origin" })
+      fetch(form.action, { method: "POST", credentials: "same-origin", headers: { "X-Requested-With": "fetch" } })
         .then(function (r) {
+          if (r.redirected) { location.reload(); return; } // the login has expired
           if (!r.ok) return r.text().then(function (t) { throw new Error(t || r.status); });
           if (action === "remove" && tr) {
             var tbody = tr.parentNode;
@@ -394,9 +400,9 @@
     testAllBtn.addEventListener("click", function () {
       var rows = Array.prototype.slice.call(document.querySelectorAll("tr[data-tunnel]"));
       testAllBtn.disabled = true;
-      rows.reduce(function (chain, tr) {
-        return chain.then(function () { return testRow(tr); });
-      }, Promise.resolve()).finally(function () { testAllBtn.disabled = false; });
+      // Three at a time: much faster than one by one, without skewing the delays.
+      function next() { var tr = rows.shift(); return tr ? testRow(tr).then(next) : null; }
+      Promise.all([next(), next(), next()]).finally(function () { testAllBtn.disabled = false; });
     });
   }
 })();

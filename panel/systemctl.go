@@ -123,6 +123,14 @@ func restartTunnel(name string) error {
 	if t, ok := locationInfo(name); ok && (t.engine() == engineWarp || t.engine() == engineHolaWarp) {
 		forgetWarpAccount(name) // a new account is how WARP gets a new exit IP
 	}
+	// Stop also disables the unit, and Restart is the dashboard's only way to
+	// start it again: enable it, or it would be gone after the next reboot.
+	if en, _ := runSystemctl("is-enabled", unitName(name)); strings.TrimSpace(en) == "disabled" {
+		st := tunnelStatus(name)
+		if err := startTunnel(name); err != nil || (st != "active" && st != "activating") {
+			return err
+		}
+	}
 	out, err := runSystemctlPrivileged("restart", unitName(name))
 	invalidateNoticeCache(name)
 	return wrapErr(out, err)
@@ -136,6 +144,9 @@ func invalidateNoticeCache(name string) {
 	delete(runCache, name)
 	runCacheMu.Unlock()
 	forgetEngineRun(name)
+	unitStatesMu.Lock()
+	unitStatesAt = time.Time{} // or the next poll would show the state from before
+	unitStatesMu.Unlock()
 	invalidateRows()
 }
 
@@ -276,12 +287,17 @@ var (
 const (
 	runInfoTTLActive     = 30 * time.Second
 	runInfoTTLConnecting = 5 * time.Second
+	// Up to this gap between two reads, only the journal lines written in
+	// between are read; after a longer one it starts over from the last lines.
+	runInfoMaxGap = 2 * time.Minute
 )
 
 // tunnelRunInfo returns (state, exit region) for the unit's current run.
 // One bounded journal read feeds both. The region is a once-per-connection
 // notice that can scroll out of that window, so once found it is remembered
-// for the rest of the run instead of being searched for again.
+// for the rest of the run instead of being searched for again. While it is
+// being polled, a run already looked at only has its new lines read: searching
+// a long, chatty run again every few seconds is what used to cost the CPU.
 func tunnelRunInfo(name, invocationID string) (state, region string) {
 	runCacheMu.Lock()
 	e, ok := runCache[name]
@@ -301,6 +317,18 @@ func tunnelRunInfo(name, invocationID string) (state, region string) {
 		prevRegion = e.region
 	}
 	runCacheMu.Unlock()
+
+	started := time.Now()
+	if sameRun && started.Sub(e.fetchedAt) < runInfoMaxGap {
+		if out, err := journalSince(invocationID, e.fetchedAt.Add(-time.Second)); err == nil {
+			state, region = nextRunState(e.state, e.region, out)
+			if region == "" && state == "active" && e.state != "active" {
+				region = currentRunRegion(invocationID)
+			}
+			storeRunInfo(name, runInfo{invocationID: invocationID, state: state, region: region, fetchedAt: started})
+			return state, region
+		}
+	}
 
 	state, region = "connecting", ""
 	if out, err := tunnelLogs(name, 200); err == nil {
@@ -323,10 +351,38 @@ func tunnelRunInfo(name, invocationID string) (state, region string) {
 		region = currentRunRegion(invocationID)
 	}
 
-	runCacheMu.Lock()
-	runCache[name] = runInfo{invocationID: invocationID, state: state, region: region, fetchedAt: time.Now()}
-	runCacheMu.Unlock()
+	storeRunInfo(name, runInfo{invocationID: invocationID, state: state, region: region, fetchedAt: started})
 	return state, region
+}
+
+func storeRunInfo(name string, i runInfo) {
+	runCacheMu.Lock()
+	runCache[name] = i
+	runCacheMu.Unlock()
+}
+
+// nextRunState updates what is known about a run with its newest log lines.
+func nextRunState(state, region, newLines string) (string, string) {
+	s, r, found := scanNotices(newLines)
+	if found {
+		state = s
+	}
+	if r != "" {
+		region = r
+	}
+	return state, region
+}
+
+// journalSince returns the lines a run has logged since t.
+func journalSince(invocationID string, t time.Time) (string, error) {
+	if invocationID == "" {
+		return "", fmt.Errorf("no invocation id")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "journalctl", "_SYSTEMD_INVOCATION_ID="+invocationID,
+		"--since", fmt.Sprintf("@%d", t.Unix()), "-o", "cat", "--no-pager").Output()
+	return string(out), err
 }
 
 // journalGrep runs a newest-first, few-match search limited to one run.

@@ -48,6 +48,22 @@ sleep 120`
 	if state != "active" || region != "US" {
 		t.Fatalf("tunnelRunInfo = (%q, %q), want (active, US)", state, region)
 	}
+	// The next read only looks at new lines: a second later nothing new, then a
+	// disconnect notice.
+	expire := func() {
+		runCacheMu.Lock()
+		e := runCache["citest"]
+		e.fetchedAt = e.fetchedAt.Add(-runInfoTTLActive)
+		runCache["citest"] = e
+		runCacheMu.Unlock()
+	}
+	if out, err := journalSince(st.InvocationID, time.Now().Add(-time.Minute)); err != nil || !strings.Contains(out, "ConnectedServerRegion") {
+		t.Fatalf("journalSince: %v, %d bytes", err, len(out))
+	}
+	if out, err := journalSince(st.InvocationID, time.Now().Add(time.Hour)); err != nil || strings.Contains(out, "noticeType") {
+		t.Fatalf("journalSince must skip older lines: %v %q", err, out)
+	}
+	expire()
 	info := tunnelStatusInfo("citest", st)
 	if info.State != "active" || info.Region != "US" {
 		t.Fatalf("tunnelStatusInfo = %+v", info)
@@ -172,7 +188,7 @@ func TestRealSystemdRunLocation(t *testing.T) {
 	}
 	for name, want := range map[string]string{
 		"citest-ps": psiphonBinary + " -config " + configsDir + "/citest-ps.json",
-		"citest-op": operaBinary + " -country EU -bind-address 127.0.0.1:19991 -socks-mode",
+		"citest-op": operaBinary + " -country EU -bind-address 127.0.0.1:19991 -socks-mode -verbosity 30",
 	} {
 		os.Remove(out)
 		cmd := exec.Command(panel, "run-location", name)
@@ -318,4 +334,41 @@ func TestRealSystemdHolaWarpChain(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	t.Error("the fake Xray is still running after the location ended")
+}
+
+// Stop disables the unit; Restart must enable it again, not only start it.
+func TestRealSystemdRestartAfterStopEnables(t *testing.T) {
+	if os.Getenv("REGIONHOP_REAL_SYSTEMD") != "1" {
+		t.Skip("REGIONHOP_REAL_SYSTEMD not set")
+	}
+	const file = "/etc/systemd/system/psi-tunnel@.service"
+	if _, err := os.Stat(file); err == nil {
+		t.Skip("a real install is present; not touching it")
+	}
+	unit := "[Service]\nExecStart=/bin/sleep 300\n[Install]\nWantedBy=multi-user.target\n"
+	if err := os.WriteFile(file, []byte(unit), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		stopTunnel("citest-en")
+		os.Remove(file)
+		exec.Command("systemctl", "daemon-reload").Run()
+	}()
+	exec.Command("systemctl", "daemon-reload").Run()
+	state := func() string {
+		en, _ := runSystemctl("is-enabled", unitName("citest-en"))
+		return strings.TrimSpace(en) + " " + tunnelStatus("citest-en")
+	}
+	for _, step := range []struct {
+		name string
+		do   func(string) error
+		want string
+	}{{"start", startTunnel, "enabled active"}, {"stop", stopTunnel, "disabled inactive"}, {"restart", restartTunnel, "enabled active"}} {
+		if err := step.do("citest-en"); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if got := state(); got != step.want {
+			t.Fatalf("after %s: %q, want %q", step.name, got, step.want)
+		}
+	}
 }

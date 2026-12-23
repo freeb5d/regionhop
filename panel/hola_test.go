@@ -205,8 +205,14 @@ func TestHolaWatchFiresOnARefusedSession(t *testing.T) {
 	if !fired(w) {
 		t.Fatal("a session that fails most connections must be reported")
 	}
-	if passed.String() != holaBadSessionLog {
-		t.Error("the watchdog must pass the log through unchanged")
+	want := ""
+	for _, l := range strings.SplitAfter(holaBadSessionLog, "\n") {
+		if !strings.Contains(l, "Request:") {
+			want += l
+		}
+	}
+	if passed.String() != want {
+		t.Errorf("only the line per connection may be left out of the log, got:\n%s", passed.String())
 	}
 }
 

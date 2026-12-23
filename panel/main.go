@@ -204,6 +204,8 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
 		if !strings.HasPrefix(r.URL.Path, basePath+"/static/") {
 			h.Set("Cache-Control", "no-store")
+		} else if r.URL.Query().Get("v") == assetVersion {
+			h.Set("Cache-Control", "public, max-age=31536000, immutable") // the URL changes with the content
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -351,7 +353,7 @@ func (a *app) computeRows() ([]row, error) {
 	// time instead of strictly one after another: total time becomes roughly
 	// the slowest location's, not the sum of all of them.
 	rows := make([]row, len(list))
-	sem := make(chan struct{}, 4)
+	sem := make(chan struct{}, 8)
 	var wg sync.WaitGroup
 	for i, t := range list {
 		wg.Add(1)
@@ -360,6 +362,7 @@ func (a *app) computeRows() ([]row, error) {
 			defer wg.Done()
 			defer func() { <-sem }()
 			info := locationStatus(t, states[t.Name])
+			info.State = displayState(info.State)
 			class := "unknown"
 			switch info.State {
 			case "active":
@@ -379,6 +382,18 @@ func (a *app) computeRows() ([]row, error) {
 	}
 	wg.Wait()
 	return rows, nil
+}
+
+// displayState folds systemd's short-lived states into the ones the pages have
+// a name for. "activating" also covers the pause before an automatic restart.
+func displayState(s string) string {
+	switch s {
+	case "activating", "reloading":
+		return "connecting"
+	case "deactivating":
+		return "inactive"
+	}
+	return s
 }
 
 func (a *app) handleDashboard(w http.ResponseWriter, r *http.Request) {
@@ -615,12 +630,16 @@ func (a *app) handleUpstream(w http.ResponseWriter, r *http.Request) {
 
 func credsTemplateData(c psiphonCreds, saved bool, errMsg string) map[string]any {
 	_, xrayErr := os.Stat(xrayBinary)
+	upstream, upstreamState := loadUpstream(), ""
+	if upstream.Mode == upstreamV2Ray { // the only mode with a service (and a state) to show
+		upstreamState = upstreamServiceState()
+	}
 	data := map[string]any{
 		"ConfigJSON":    c.ConfigJSON,
 		"Saved":         saved,
 		"Error":         errMsg,
-		"Upstream":      loadUpstream(),
-		"UpstreamState": upstreamServiceState(),
+		"Upstream":      upstream,
+		"UpstreamState": upstreamState,
 		"XrayAvailable": xrayErr == nil,
 		"XUI":           xuiTemplateData(),
 		"SSL":           sslTemplateData(),
@@ -712,6 +731,10 @@ func (a *app) handleTunnelAction(w http.ResponseWriter, r *http.Request) {
 		a.removeLocation(name)
 	default:
 		http.NotFound(w, r)
+		return
+	}
+	if r.Header.Get("X-Requested-With") == "fetch" {
+		w.WriteHeader(http.StatusNoContent) // the page updates itself; don't render it again
 		return
 	}
 	http.Redirect(w, r, urlFor("/"), http.StatusSeeOther)

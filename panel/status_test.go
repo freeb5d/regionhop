@@ -59,3 +59,25 @@ func TestParseUnitStates(t *testing.T) {
 		t.Error("empty output should yield no units")
 	}
 }
+
+func TestNextRunState(t *testing.T) {
+	for _, c := range []struct{ state, region, lines, wantState, wantRegion string }{
+		{"connecting", "", lineInfo, "connecting", ""},
+		{"active", "US", "", "active", "US"}, // nothing new: still connected
+		{"connecting", "", lineTunnels1 + "\n" + lineRegionUS, "active", "US"},
+		{"active", "US", lineTunnels0, "connecting", "US"},
+		{"active", "US", lineRegionDE, "active", "DE"},
+	} {
+		if s, r := nextRunState(c.state, c.region, c.lines); s != c.wantState || r != c.wantRegion {
+			t.Errorf("%+v: got %q %q", c, s, r)
+		}
+	}
+}
+
+func TestDisplayState(t *testing.T) {
+	for in, want := range map[string]string{"activating": "connecting", "deactivating": "inactive", "active": "active", "failed": "failed"} {
+		if got := displayState(in); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
+	}
+}

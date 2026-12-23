@@ -243,7 +243,7 @@ func autoRestartLocations(s autoRestartSettings) []autoRestartLocation {
 	for _, t := range list {
 		out = append(out, autoRestartLocation{
 			Name:    t.Name,
-			Region:  regionLabel(t.Region),
+			Region:  engineRegionLabel(t.engine(), t.Region),
 			Checked: len(s.Only) > 0 && s.includes(t.Name),
 		})
 	}

@@ -181,7 +181,8 @@ func engineCommand(t Tunnel) (bin string, args []string, err error) {
 	case enginePsiphon:
 		return psiphonBinary, []string{"-config", configsDir + "/" + t.Name + ".json"}, nil
 	case engineOpera:
-		return operaBinary, []string{"-country", t.Region, "-bind-address", listen, "-socks-mode"}, nil
+		return operaBinary, []string{"-country", t.Region, "-bind-address", listen, "-socks-mode",
+			"-verbosity", "30"}, nil // warnings and errors: not one journal line per connection
 	case engineWarp:
 		return warpBinary, []string{"run", "-c", dataDir + "/" + t.Name + "/xray.json"}, nil
 	}
@@ -238,6 +239,7 @@ type engineRun struct {
 	region       string // exit country (2 letters), "" if not known yet
 	regionFound  bool   // region came from the trace, not from what was asked for
 	lookingUp    bool
+	checking     bool // a check of the proxy is running
 	at           time.Time
 }
 
@@ -336,59 +338,81 @@ func fetchCountryFrom(socksAddr string, l countryLookup) string {
 	return l.Parse(string(body))
 }
 
-// engineRunState returns the location's state and exit country.
+// engineFirstWait is how long a page may wait for the check of a location that
+// is not known to be up. A working proxy usually answers within it; a dead one
+// takes the full probe timeout, and must not hold up the whole page.
+const engineFirstWait = 500 * time.Millisecond
+
+// engineRunState returns the location's state and exit country. The check runs
+// in the background, one at a time per location: callers get the last known
+// answer (or, while not connected, the new one if it comes quickly).
 func engineRunState(t Tunnel, invocationID string) (state, region string) {
 	engineRunMu.Lock()
 	e, ok := engineRunCache[t.Name]
-	same := ok && e.invocationID == invocationID
-	if same {
-		ttl := engineTTLConnecting
-		if e.state == "active" {
-			ttl = engineTTLActive
-		}
-		if time.Since(e.at) < ttl {
-			engineRunMu.Unlock()
-			return e.state, e.region
+	if !ok || e.invocationID != invocationID {
+		e = engineRun{invocationID: invocationID, state: "connecting"}
+		if t.engine() == engineHola || t.engine() == engineHolaWarp {
+			e.region = t.Region // the country asked for, until Cloudflare says where it really is
 		}
 	}
-	prev := engineRun{}
-	if same {
-		prev = e
+	ttl := engineTTLConnecting
+	if e.state == "active" {
+		ttl = engineTTLActive
 	}
+	if e.checking || time.Since(e.at) < ttl {
+		engineRunMu.Unlock()
+		return e.state, e.region
+	}
+	e.checking = true
+	engineRunCache[t.Name] = e
 	engineRunMu.Unlock()
 
+	result := make(chan string, 1)
+	go checkEngineRun(t, invocationID, result)
+	if e.state != "active" {
+		select {
+		case s := <-result:
+			return s, e.region
+		case <-time.After(engineFirstWait):
+		}
+	}
+	return e.state, e.region
+}
+
+// checkEngineRun tries the location's proxy, records the answer (also sent to
+// result), and looks up the exit country once per run.
+func checkEngineRun(t Tunnel, invocationID string, result chan<- string) {
 	addr := fmt.Sprintf("%s:%d", loopbackListen, t.SocksPort)
-	state = "connecting"
+	state := "connecting"
 	if probeTCP(addr).OK {
 		state = "active"
 	}
-	region = prev.region
-	if region == "" && (t.engine() == engineHola || t.engine() == engineHolaWarp) {
-		region = t.Region // the country asked for, until Cloudflare says where it really is
-	}
-	lookup := state == "active" && !prev.regionFound && !prev.lookingUp
-	engineRunMu.Lock()
-	engineRunCache[t.Name] = engineRun{invocationID: invocationID, state: state, region: region,
-		regionFound: prev.regionFound, lookingUp: prev.lookingUp || lookup, at: time.Now()}
-	engineRunMu.Unlock()
-
-	if lookup {
-		go func() {
-			cc := fetchExitCountry(addr)
-			engineRunMu.Lock()
-			defer engineRunMu.Unlock()
-			cur, ok := engineRunCache[t.Name]
-			if !ok || cur.invocationID != invocationID {
-				return // the unit was restarted or removed meanwhile
-			}
-			cur.lookingUp = false
-			if cc != "" {
-				cur.region, cur.regionFound = cc, true
-			}
+	// update changes the entry, unless the unit was restarted or removed meanwhile.
+	update := func(change func(*engineRun)) {
+		engineRunMu.Lock()
+		defer engineRunMu.Unlock()
+		if cur, ok := engineRunCache[t.Name]; ok && cur.invocationID == invocationID {
+			change(&cur)
 			engineRunCache[t.Name] = cur
-		}()
+		}
 	}
-	return state, region
+	lookup := false
+	update(func(e *engineRun) {
+		lookup = state == "active" && !e.regionFound && !e.lookingUp
+		e.state, e.checking, e.at = state, false, time.Now()
+		e.lookingUp = e.lookingUp || lookup
+	})
+	result <- state
+	if !lookup {
+		return
+	}
+	cc := fetchExitCountry(addr)
+	update(func(e *engineRun) {
+		e.lookingUp = false
+		if cc != "" {
+			e.region, e.regionFound = cc, true
+		}
+	})
 }
 
 func forgetEngineRun(name string) {
@@ -453,7 +477,6 @@ func checkDirectHolaLimit(list []Tunnel, t Tunnel) error {
 	}
 	return nil
 }
-
 
 func engineLabel(id string) string {
 	if e, ok := findEngine(id); ok {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -196,9 +197,13 @@ func serveMixed(addr string, plainSrv, tlsSrv *http.Server) error {
 	go func() {
 		for {
 			c, err := ln.Accept()
-			if err != nil {
+			if errors.Is(err, net.ErrClosed) {
 				plainL.Close()
 				return
+			}
+			if err != nil { // e.g. out of file descriptors for a moment: keep serving
+				time.Sleep(100 * time.Millisecond)
+				continue
 			}
 			go func() {
 				c.SetReadDeadline(time.Now().Add(10 * time.Second))

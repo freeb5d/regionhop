@@ -27,10 +27,10 @@ func TestEngineCommand(t *testing.T) {
 		{"psiphon, any region", Tunnel{Name: "any", Region: "", SocksPort: 19002},
 			psiphonBinary, "-config " + configsDir + "/any.json", ""},
 		{"opera", Tunnel{Name: "eu", Engine: "opera", Region: "EU", SocksPort: 19003},
-			operaBinary, "-country EU -bind-address 127.0.0.1:19003 -socks-mode", ""},
+			operaBinary, "-country EU -bind-address 127.0.0.1:19003 -socks-mode -verbosity 30", ""},
 		{"opera region must be one of its three", Tunnel{Name: "x1", Engine: "opera", Region: "NL", SocksPort: 19003}, "", "", "not valid for opera"},
 		{"opera AM is the Americas, and valid", Tunnel{Name: "am", Engine: "opera", Region: "AM", SocksPort: 19004},
-			operaBinary, "-country AM -bind-address 127.0.0.1:19004 -socks-mode", ""},
+			operaBinary, "-country AM -bind-address 127.0.0.1:19004 -socks-mode -verbosity 30", ""},
 		{"warp runs xray on its generated config", Tunnel{Name: "w2", Engine: "warp", Region: "", SocksPort: 19010},
 			warpBinary, "run -c " + dataDir + "/w2/xray.json", ""},
 		{"warp has no region", Tunnel{Name: "w1", Engine: "warp", Region: "NL", SocksPort: 19005}, "", "", "not valid for warp"},
@@ -352,5 +352,26 @@ func TestEngineInstalledNeedsBothForHolaWarp(t *testing.T) {
 func TestLegacyHolaOperaRunsAsHolaWarp(t *testing.T) {
 	if got := (Tunnel{Engine: "hola-warp"}).engine(); got != engineHolaWarp {
 		t.Errorf("legacy engine = %q", got)
+	}
+}
+
+// A proxy that accepts and then says nothing takes the whole probe timeout; the
+// page must not wait for it, and only one check may run at a time.
+func TestSlowProxyDoesNotHoldUpTheStatus(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	tun := Tunnel{Name: "slowst", Engine: "opera", Region: "EU", SocksPort: ln.Addr().(*net.TCPAddr).Port}
+	defer forgetEngineRun(tun.Name)
+	start := time.Now()
+	for i := 0; i < 5; i++ {
+		if s := locationStatus(tun, unitState{Active: "active", InvocationID: "r"}); s.State != "connecting" {
+			t.Errorf("state %q", s.State)
+		}
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("the status took %v", d)
 	}
 }

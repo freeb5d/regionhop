@@ -849,7 +849,7 @@ case "$cmd" in
   list) systemctl list-units 'psi-tunnel@*' --no-pager ;;
   start) systemctl enable --now "psi-tunnel@$2" ;;
   stop) systemctl disable --now "psi-tunnel@$2" ;;
-  restart) systemctl restart "psi-tunnel@$2" ;;
+  restart) systemctl enable -q "psi-tunnel@$2"; systemctl restart "psi-tunnel@$2" ;;
   logs) journalctl -u "psi-tunnel@$2" -n 200 --no-pager ;;
   panel-url)
     envf=/opt/psi-panel/panel/panel.env

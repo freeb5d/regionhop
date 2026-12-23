@@ -304,7 +304,7 @@ func warpXrayConfig(a *warpAccount, port int) map[string]any {
 		wg["reserved"] = []int{int(raw[0]), int(raw[1]), int(raw[2])}
 	}
 	return map[string]any{
-		"log": map[string]any{"loglevel": "warning"},
+		"log": map[string]any{"loglevel": "warning", "access": "none"},
 		"dns": map[string]any{"servers": []string{"1.1.1.1", "1.0.0.1"}},
 		"inbounds": []any{map[string]any{
 			"tag": "warp-in", "listen": loopbackListen, "port": port,
