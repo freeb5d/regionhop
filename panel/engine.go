@@ -384,7 +384,11 @@ func engineRunState(t Tunnel, invocationID string) (state, region string) {
 func checkEngineRun(t Tunnel, invocationID string, result chan<- string) {
 	addr := fmt.Sprintf("%s:%d", loopbackListen, t.SocksPort)
 	state := "connecting"
-	if probeTCP(addr).OK {
+	probe := probeTCP
+	if t.engine() == engineWarp {
+		probe = probeHTTP // Xray accepts a SOCKS connection even when WARP is dead
+	}
+	if probe(addr).OK {
 		state = "active"
 	}
 	// update changes the entry, unless the unit was restarted or removed meanwhile.

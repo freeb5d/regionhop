@@ -180,7 +180,7 @@ func TestDeadWarpEndpointIsGivenUpQuickly(t *testing.T) {
 func TestRandomWarpEndpoint(t *testing.T) {
 	seen := map[string]bool{}
 	for i := 0; i < 200; i++ {
-		e := randomWarpEndpoint()
+		e := randomWarpEndpoint("2408")
 		host, port, err := net.SplitHostPort(e)
 		if err != nil || port != "2408" || net.ParseIP(host) == nil {
 			t.Fatalf("bad endpoint %q", e)

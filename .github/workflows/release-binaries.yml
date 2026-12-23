@@ -179,7 +179,7 @@ jobs:
           (cd hola-proxy && go build -o "$RUNNER_TEMP/hola-proxy" .)
           cd panel
           REGIONHOP_LIVE=1 OPERA_BIN="$RUNNER_TEMP/opera-proxy" HOLA_BIN="$RUNNER_TEMP/hola-proxy" \
-            XRAY_BIN="$GITHUB_WORKSPACE/xray/amd64/xray" go test -v -count=1 -run TestLiveEngines ./...
+            XRAY_BIN="$GITHUB_WORKSPACE/xray/amd64/xray" go test -v -count=1 -run 'TestLiveEngines|TestLiveWarpPorts' ./...
 
       - name: Build psi-panel + ConsoleClient and pack per-architecture bundles
         run: |

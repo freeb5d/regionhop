@@ -198,27 +198,29 @@ func withPrefix(addr string, bits int) string {
 // machines, which is what gives a restarted location another exit address.
 var warpEndpointNets = []string{"162.159.192.", "162.159.193.", "162.159.195.", "188.114.96.", "188.114.97.", "188.114.98.", "188.114.99."}
 
-func randomWarpEndpoint() string {
-	return fmt.Sprintf("%s%d:%s", warpEndpointNets[mrand.IntN(len(warpEndpointNets))], 1+mrand.IntN(254), warpEndpointPort)
+// The UDP ports WARP answers on. Some networks block 2408 and let others through.
+var warpEndpointPorts = []string{warpEndpointPort, "500", "1701", "4500"}
+
+func randomWarpEndpoint(port string) string {
+	return fmt.Sprintf("%s%d:%s", warpEndpointNets[mrand.IntN(len(warpEndpointNets))], 1+mrand.IntN(254), port)
 }
 
 // warpProbeEndpoints is switched off by tests that run a stand-in for Xray.
 var warpProbeEndpoints = true
 
-// pickWorkingWarpEndpoint tries a few random endpoints and returns the first
-// that carries traffic, or the account's own endpoint if none does. The
-// location is offline meanwhile, so all tries together take 16 s at most.
+// pickWorkingWarpEndpoint tries a random endpoint on each of WARP's ports and
+// returns the first that carries traffic, or "" if none does. The location is
+// offline meanwhile, so all tries together take about 16 s at most.
 func pickWorkingWarpEndpoint(bin string, acct *warpAccount) string {
-	for i := 0; i < 4; i++ {
-		ep := randomWarpEndpoint()
+	for _, port := range warpEndpointPorts {
+		ep := randomWarpEndpoint(port)
 		if warpEndpointWorks(bin, acct, ep) {
 			log.Printf("WARP: using endpoint %s", ep)
 			return ep
 		}
 		log.Printf("WARP: endpoint %s does not answer", ep)
 	}
-	log.Printf("WARP: using the account's own endpoint %s", acct.Endpoint)
-	return acct.Endpoint
+	return ""
 }
 
 // warpEndpointWait is how long one endpoint gets to answer; a working one
@@ -319,10 +321,12 @@ func prepareWarpPort(dir string, port int) error {
 	}
 	// A new account alone often keeps the same exit address (it depends on
 	// which Cloudflare machine answers), so every start also tries another
-	// endpoint -- but only one that answers: most addresses in the ranges do
-	// not run WARP. The registered endpoint is the fallback.
+	// endpoint -- but only one that answers.
 	if _, err := os.Stat(warpBinary); err == nil && warpProbeEndpoints {
-		acct.Endpoint = pickWorkingWarpEndpoint(warpBinary, acct)
+		if acct.Endpoint = pickWorkingWarpEndpoint(warpBinary, acct); acct.Endpoint == "" {
+			// systemd starts the unit again in a few seconds, with other addresses.
+			return fmt.Errorf("no WARP server answered; this server's network may block WARP (UDP %s)", strings.Join(warpEndpointPorts, ", "))
+		}
 	}
 	body, err := json.MarshalIndent(warpXrayConfig(acct, port), "", "  ")
 	if err != nil {

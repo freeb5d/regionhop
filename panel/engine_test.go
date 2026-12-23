@@ -375,3 +375,38 @@ func TestSlowProxyDoesNotHoldUpTheStatus(t *testing.T) {
 		t.Errorf("the status took %v", d)
 	}
 }
+
+// A SOCKS port that accepts every request but carries nothing is what Xray
+// looks like when WARP does not answer: that is not "active".
+func TestDeadWarpIsNotActive(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				b := make([]byte, 512)
+				c.Read(b)
+				c.Write([]byte{5, 0})
+				c.Read(b)
+				c.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
+				c.Read(b)
+			}()
+		}
+	}()
+	tun := Tunnel{Name: "deadwarp", Engine: "warp", SocksPort: ln.Addr().(*net.TCPAddr).Port}
+	defer forgetEngineRun(tun.Name)
+	for i := 0; i < 3; i++ {
+		if s := locationStatus(tun, unitState{Active: "active", InvocationID: "r"}); s.State != "connecting" {
+			t.Fatalf("state %q", s.State)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}

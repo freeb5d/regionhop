@@ -101,7 +101,9 @@ func TestLiveEngines(t *testing.T) {
 			t.Fatalf("registering a WARP account: %v", err)
 		}
 		registered := acct.Endpoint
-		acct.Endpoint = pickWorkingWarpEndpoint(xb, acct)
+		if acct.Endpoint = pickWorkingWarpEndpoint(xb, acct); acct.Endpoint == "" {
+			t.Fatal("no WARP endpoint answered")
+		}
 		t.Logf("WARP endpoint: %s (registered: %s)", acct.Endpoint, registered)
 		wAddr := freePort()
 		_, ps, _ := net.SplitHostPort(wAddr)
@@ -158,4 +160,22 @@ func TestLiveEngines(t *testing.T) {
 		logs := start(t, bin, "run", "-c", cfg)
 		check(t, addr, logs)
 	})
+}
+
+// Which of WARP's ports answer, for the record (needs the network).
+func TestLiveWarpPorts(t *testing.T) {
+	bin := os.Getenv("XRAY_BIN")
+	if os.Getenv("REGIONHOP_LIVE") != "1" || bin == "" {
+		t.Skip("REGIONHOP_LIVE or XRAY_BIN not set")
+	}
+	acct, err := warpRegister(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, port := range warpEndpointPorts {
+		ep := randomWarpEndpoint(port)
+		if !warpEndpointWorks(bin, acct, ep) {
+			t.Errorf("%s does not answer", ep)
+		}
+	}
 }
