@@ -58,12 +58,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # Latest Xray-core at build time, then frozen into this release's
-          # bundles -- same "pinned per regionhop release" model as the core.
+          # A fixed, proven Xray-core. Raise it by hand, and not right after a
+          # release: a newer one has to pass the live WARP check first.
+          XRAY_VERSION=v26.11.9
+          declare -A xray_sums=(
+            [amd64]=b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82
+            [arm64]=64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be
+            [armv7]=19c51e08a6562705fb1cb032a84fd87df21d7e27b194f035be7e754dbe3a97b3 )
           mkdir -p xray
           declare -A xray_assets=( [amd64]="Xray-linux-64.zip" [arm64]="Xray-linux-arm64-v8a.zip" [armv7]="Xray-linux-arm32-v7a.zip" )
           for name in "${!xray_assets[@]}"; do
-            gh release download --repo XTLS/Xray-core --pattern "${xray_assets[$name]}" --dir "xray/$name"
+            gh release download "$XRAY_VERSION" --repo XTLS/Xray-core --pattern "${xray_assets[$name]}" --dir "xray/$name"
+            echo "${xray_sums[$name]}  xray/$name/${xray_assets[$name]}" | sha256sum -c -
             unzip -o -q "xray/$name/${xray_assets[$name]}" xray -d "xray/$name"
             chmod 0755 "xray/$name/xray"
           done
