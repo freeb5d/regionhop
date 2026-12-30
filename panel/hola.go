@@ -93,8 +93,14 @@ func runHola(t Tunnel) error {
 	}
 
 	args := holaArgs(t, internal, viaPort)
-	if viaPort == 0 {
-		args = append(args, upstreamArgs()...)
+	upstream := ""
+	if up := upstreamArgs(); viaPort == 0 && up != nil {
+		upstream = up[1]
+		args = append(args, up...)
+		// hola-proxy started without a working upstream looks like a session Hola
+		// refused, which is answered with minutes of waiting. Psiphon and
+		// opera-proxy keep retrying by themselves.
+		waitUpstream(upstream)
 	}
 	cmd := exec.Command(holaBinary, args...)
 	w := newHolaWatch(os.Stderr)
@@ -113,6 +119,9 @@ func runHola(t Tunnel) error {
 	case err := <-warpDone:
 		return fmt.Errorf("the WARP exit in front of Hola exited: %v", err)
 	case why := <-w.bad:
+		if upstream != "" && !upstreamAnswers(upstream) {
+			return fmt.Errorf("the upstream stopped answering") // not Hola's doing: no pause
+		}
 		pause := holaPause(filepath.Join(dataDir, t.Name, "hola-restarts.json"), time.Now())
 		if t.engine() == engineHolaWarp {
 			// Hola refused this WARP address (many people share them), not our

@@ -111,3 +111,18 @@ func TestUpstreamReachesOperaAndHola(t *testing.T) {
 		}
 	}
 }
+
+func TestWaitUpstreamKeepsTrying(t *testing.T) {
+	oldEvery, oldAnswers := upstreamRetryEvery, upstreamAnswers
+	defer func() { upstreamRetryEvery, upstreamAnswers = oldEvery, oldAnswers }()
+	if upstreamAnswers("socks5://127.0.0.1:1") {
+		t.Error("a dead upstream must not count as answering")
+	}
+	upstreamRetryEvery = 0
+	calls := 0
+	upstreamAnswers = func(string) bool { calls++; return calls == 500 }
+	waitUpstream("socks5://127.0.0.1:1")
+	if calls != 500 {
+		t.Errorf("stopped after %d tries", calls)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -69,6 +70,36 @@ func upstreamArgs() []string {
 		return nil
 	}
 	return []string{"-proxy", p}
+}
+
+// A variable so tests don't wait.
+var upstreamRetryEvery = 5 * time.Second
+
+// waitUpstream returns once the upstream carries traffic, however long that takes.
+func waitUpstream(proxy string) {
+	for tries := 0; !upstreamAnswers(proxy); tries++ {
+		if tries%60 == 0 { // not a log line every few seconds
+			log.Printf("upstream: no answer yet, retrying every %v until it connects", upstreamRetryEvery)
+		}
+		time.Sleep(upstreamRetryEvery)
+	}
+}
+
+// upstreamAnswers reports whether a web request gets an answer through the
+// proxy. HTTPS, so an HTTP proxy's own error page does not count.
+var upstreamAnswers = func(proxy string) bool {
+	u, err := url.Parse(proxy)
+	if err != nil {
+		return false
+	}
+	tr := &http.Transport{Proxy: http.ProxyURL(u), DisableKeepAlives: true}
+	defer tr.CloseIdleConnections()
+	resp, err := (&http.Client{Transport: tr, Timeout: upstreamTestRequestTimeout}).Head("https://" + probeTargetHost + "/")
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return true
 }
 
 func loadUpstream() upstreamSettings {
