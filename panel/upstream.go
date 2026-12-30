@@ -14,9 +14,11 @@ import (
 	"time"
 )
 
-// Upstream: an optional hop every ConsoleClient dials Psiphon's servers
+// Upstream: an optional hop the Psiphon, Opera and Hola engines dial out
 // through, for hosts whose own network blocks or throttles direct
-// connections. Psiphon's core supports this natively via UpstreamProxyUrl.
+// connections. Psiphon's core supports this natively via UpstreamProxyUrl,
+// opera-proxy and hola-proxy via -proxy. WARP is UDP, which HTTP proxies and
+// many SOCKS ones do not carry, so WARP always connects directly.
 // "proxy" mode points that straight at a SOCKS/HTTP proxy; "v2ray" mode
 // runs a bundled Xray (regionhop-upstream.service) with the user's outbound
 // and a loopback-only SOCKS inbound, and points UpstreamProxyUrl at that.
@@ -54,6 +56,19 @@ func (u upstreamSettings) effectiveProxyURL() string {
 		return fmt.Sprintf("socks5://127.0.0.1:%d", upstreamXrayPort)
 	}
 	return ""
+}
+
+// upstreamArgs is what makes opera-proxy or hola-proxy use the saved upstream.
+func upstreamArgs() []string {
+	p := loadUpstream().effectiveProxyURL()
+	if p == "" {
+		return nil
+	}
+	if strings.HasPrefix(p, "socks4a:") {
+		log.Printf("upstream: only Psiphon supports socks4a://; this location connects directly (use socks5:// or http://)")
+		return nil
+	}
+	return []string{"-proxy", p}
 }
 
 func loadUpstream() upstreamSettings {
@@ -194,11 +209,14 @@ func (a *app) applyUpstream(s upstreamSettings) error {
 		return err
 	}
 	for _, t := range list {
-		if t.engine() != enginePsiphon {
-			continue // the upstream is a Psiphon setting; the other engines don't use it
-		}
-		if err := writeTunnelConfig(configsDir, dataDir, t, a.creds); err != nil {
-			return fmt.Errorf("%s: %w", t.Name, err)
+		switch t.engine() {
+		case enginePsiphon:
+			if err := writeTunnelConfig(configsDir, dataDir, t, a.creds); err != nil {
+				return fmt.Errorf("%s: %w", t.Name, err)
+			}
+		case engineOpera, engineHola: // read the upstream when they start
+		default:
+			continue // WARP does not use it
 		}
 		if st := tunnelStatus(t.Name); st == "active" || st == "activating" {
 			if err := restartTunnel(t.Name); err != nil {

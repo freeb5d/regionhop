@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -65,6 +67,54 @@ func TestLiveEngines(t *testing.T) {
 		addr := freePort()
 		logs := start(t, bin, "-country", "EU", "-bind-address", addr, "-socks-mode", "-verbosity", "30")
 		check(t, addr, logs)
+	})
+
+	// The same behind an upstream. Without the upstream it must stop working,
+	// or it was not using it.
+	t.Run("opera-upstream", func(t *testing.T) {
+		bin, xray := os.Getenv("OPERA_BIN"), os.Getenv("XRAY_BIN")
+		if bin == "" || xray == "" {
+			t.Skip("OPERA_BIN or XRAY_BIN not set")
+		}
+		port, err := freeLoopbackPort()
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		body, _ := json.Marshal(buildXrayConfig(map[string]any{"protocol": "freedom"}, port))
+		cfg := filepath.Join(dir, "up.json")
+		if err := os.WriteFile(cfg, body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		up := exec.Command(xray, "run", "-c", cfg)
+		if err := up.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer up.Process.Kill()
+		if err := waitPortListening(fmt.Sprintf("127.0.0.1:%d", port), nil, 10*time.Second); err != nil {
+			t.Fatal(err)
+		}
+		old := upstreamSettingsPath
+		upstreamSettingsPath = filepath.Join(dir, "upstream.json")
+		defer func() { upstreamSettingsPath = old }()
+		if err := saveUpstream(upstreamSettings{Mode: upstreamProxy, ProxyURL: fmt.Sprintf("socks5://127.0.0.1:%d", port)}); err != nil {
+			t.Fatal(err)
+		}
+		socks, err := freeLoopbackPort()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, args, err := engineCommand(Tunnel{Name: "op", Engine: engineOpera, Region: "EU", SocksPort: socks})
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := fmt.Sprintf("127.0.0.1:%d", socks)
+		check(t, addr, start(t, bin, args...))
+		up.Process.Kill()
+		up.Wait()
+		if probeReal(addr).OK {
+			t.Error("still works with the upstream gone: it was not used")
+		}
 	})
 
 	t.Run("hola", func(t *testing.T) {

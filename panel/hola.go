@@ -92,7 +92,11 @@ func runHola(t Tunnel) error {
 		log.Printf("hola: WARP exit ready on 127.0.0.1:%d", viaPort)
 	}
 
-	cmd := exec.Command(holaBinary, holaArgs(t, internal, viaPort)...)
+	args := holaArgs(t, internal, viaPort)
+	if viaPort == 0 {
+		args = append(args, upstreamArgs()...)
+	}
+	cmd := exec.Command(holaBinary, args...)
 	w := newHolaWatch(os.Stderr)
 	cmd.Stdout, cmd.Stderr = w, w
 	if err := cmd.Start(); err != nil {

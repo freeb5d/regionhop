@@ -184,8 +184,8 @@ func engineCommand(t Tunnel) (bin string, args []string, err error) {
 	case enginePsiphon:
 		return psiphonBinary, []string{"-config", configsDir + "/" + t.Name + ".json"}, nil
 	case engineOpera:
-		return operaBinary, []string{"-country", t.Region, "-bind-address", listen, "-socks-mode",
-			"-verbosity", "30"}, nil // warnings and errors: not one journal line per connection
+		return operaBinary, append([]string{"-country", t.Region, "-bind-address", listen, "-socks-mode",
+			"-verbosity", "30"}, upstreamArgs()...), nil // 30 = warnings and errors: not one journal line per connection
 	case engineWarp:
 		return warpBinary, []string{"run", "-c", dataDir + "/" + t.Name + "/xray.json"}, nil
 	}

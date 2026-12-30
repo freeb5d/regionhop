@@ -251,12 +251,12 @@ Psiphon 和 Hola 只能指定出口国家，不能指定具体城市。
 
 - **它们都是非官方的。** WARP、Opera、Hola 没有为此提供公开 API，引擎使用的是它们自家应用所用的调用，可能随时失效或改变。这时线路会一直显示 *connecting*，`psictl logs <name>` 会显示原因。Psiphon 最可靠。
 - **数据中心 IP 的出口**更容易被 Google 等网站屏蔽。用线路上的 **Google** 测试页签查看。
-- **换新 IP：** *Restart*、机器人里的 *New IP* 按钮和自动重启，对 WARP 会通过注册新账号换 IP；对 Opera 和 Hola 则由客户端重新选择代理。Upstream 设置只对 Psiphon 有效。
+- **换新 IP：** *Restart*、机器人里的 *New IP* 按钮和自动重启，对 WARP 会通过注册新账号换 IP；对 Opera 和 Hola 则由客户端重新选择代理。Upstream 设置对 Psiphon、Opera 和 Hola 有效，对 WARP 无效。
 - Opera 和 Hola 程序（[opera-proxy](https://github.com/Alexey71/opera-proxy) 与 [hola-proxy](https://github.com/snawoot-proxies-forks/hola-proxy)，均为 MIT）在发布工作流中从**固定的**提交构建，而不是最新提交，并由 `psictl update` 安装。这些新类型的线路需要已更新到此版本的服务器。
 
 ## Upstream
 
-如果服务器自身的网络屏蔽或限速 Psiphon，可以在面板的 **Psiphon config** 页面设置上游。设置后每条线路都会先经过它再连接 Psiphon，正在运行的线路会被重启以应用变更：
+如果服务器自身的网络屏蔽或限速 Psiphon，可以在面板的 **Psiphon config** 页面设置上游。设置后 Psiphon、Opera 和 Hola 线路都会先经过它（WARP 始终直连），正在运行的线路会被重启以应用变更：
 
 - **SOCKS / HTTP 代理** — 形如 `socks5://127.0.0.1:1080` 或 `http://user:pass@host:3128` 的地址（交给 Psiphon 自带的 `UpstreamProxyUrl`）。
 - **V2Ray** — 粘贴 `vless://`、`vmess://`、`trojan://` 或 `ss://` 链接，或 Xray 出站 JSON。regionhop 用内置的 Xray（`regionhop-upstream.service`）运行它，SOCKS 入口仅监听 `127.0.0.1:18999`，并在应用前用 `xray run -test` 检查配置。

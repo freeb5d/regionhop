@@ -330,7 +330,8 @@ Things to know before you rely on the last three:
   Google. Use the **Google** test tab on the location to see.
 - **New IP:** *Restart*, the Telegram *New IP* button and auto restart give a new
   IP for WARP by registering a fresh account; for Opera and Hola the client
-  picks a proxy again. The Upstream setting applies to Psiphon only.
+  picks a proxy again. The
+  [Upstream](#upstream) setting applies to Psiphon, Opera and Hola, not to WARP.
 - **One direct Hola location per server.** Hola refuses a second location from
   the same IP (`407 Auth Failed suspicious`), so the panel allows only one
   direct Hola location. For more, use **Hola + WARP**: each one registers a WARP
@@ -353,8 +354,9 @@ Things to know before you rely on the last three:
 ## Upstream
 
 If the server's own network blocks or throttles Psiphon, set an upstream on
-the **Psiphon config** page. Every location then connects to Psiphon through
-it, and running locations are restarted to pick up the change:
+the **Psiphon config** page. Psiphon, Opera and Hola locations then connect
+through it, and running ones are restarted to pick up the change. WARP (and the
+WARP part of Hola + WARP) is UDP and always connects directly:
 
 - **SOCKS / HTTP proxy** — a URL like `socks5://127.0.0.1:1080` or
   `http://user:pass@host:3128` (passed to Psiphon's own `UpstreamProxyUrl`).
@@ -368,7 +370,7 @@ the values currently in the form without saving them: it fetches your exit IP
 through the proxy (or through a V2Ray link, run for a few seconds in a
 temporary Xray on a spare local port) and shows ✓ with the exit IP and the
 time, or ✕ with the reason. `socks4a://` can't be tested this way (Psiphon
-itself supports it).
+itself supports it; Opera and Hola don't, and connect directly with it).
 
 The upstream is included in [backups](#updating) too.
 

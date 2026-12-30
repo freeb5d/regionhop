@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -80,6 +81,33 @@ func TestGeneratedConfigsAcceptedByXray(t *testing.T) {
 		}
 		if out, err := xrayTestWith(bin, path); err != nil {
 			t.Errorf("xray rejected config for %s: %v\n%s", l, err, out)
+		}
+	}
+}
+
+func TestUpstreamReachesOperaAndHola(t *testing.T) {
+	old := upstreamSettingsPath
+	upstreamSettingsPath = filepath.Join(t.TempDir(), "upstream.json")
+	defer func() { upstreamSettingsPath = old }()
+	opera := Tunnel{Name: "op", Engine: engineOpera, Region: "EU", SocksPort: 19005}
+	for _, c := range []struct {
+		s    upstreamSettings
+		want string
+	}{
+		{upstreamSettings{Mode: upstreamNone, ProxyURL: "socks5://10.0.0.1:1080"}, ""},
+		{upstreamSettings{Mode: upstreamProxy, ProxyURL: "socks5://u:p@10.0.0.1:1080"}, "-proxy socks5://u:p@10.0.0.1:1080"},
+		{upstreamSettings{Mode: upstreamProxy, ProxyURL: "socks4a://10.0.0.1:1080"}, ""}, // these clients can't
+		{upstreamSettings{Mode: upstreamV2Ray}, "-proxy socks5://127.0.0.1:18999"},
+	} {
+		if err := saveUpstream(c.s); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(upstreamArgs(), " "); got != c.want {
+			t.Errorf("%+v: got %q, want %q", c.s, got, c.want)
+		}
+		_, args, err := engineCommand(opera)
+		if err != nil || !strings.HasSuffix(strings.Join(args, " "), strings.TrimSpace("-verbosity 30 "+c.want)) {
+			t.Errorf("%+v: opera args %q, %v", c.s, args, err)
 		}
 	}
 }
