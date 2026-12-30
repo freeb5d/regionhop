@@ -27,6 +27,7 @@ Web panel, Telegram bot and SSH CLI. Every exit is a SOCKS5 proxy that stays loc
 - [What it does](#what-it-does)
 - [Requirements](#requirements)
 - [Install](#install)
+- [Windows](#windows)
 - [Before you add a location](#before-you-add-a-location)
 - [Using it](#using-it)
 - [Available regions](#available-regions)
@@ -123,6 +124,24 @@ idempotent.
 > ships, and `psictl update` always installs that same pinned bundle rather
 > than fetching
 > Psiphon's latest source at install time.
+
+## Windows
+
+Download `regionhop-windows-amd64.zip` from the
+[latest release](https://github.com/freeb5d/regionhop/releases/latest)
+(64-bit Windows 10 or 11), extract it to a folder of your own (not *Program
+Files*) and run `psi-panel.exe`. Its window shows the panel's address
+(`http://127.0.0.1:8443`) and, the first time only, a random password.
+
+- Locations run as long as that window is open; closing it stops them all. The
+  next start brings back every location you had not stopped.
+- The panel and the proxies are reachable from this computer only. Point your
+  browser or v2rayN at `127.0.0.1` and the location's port (SOCKS5).
+- The files are not signed, so Windows SmartScreen may warn: *More info → Run anyway*.
+- **Forgot the password?** Close it, delete `panel.env` and start it again; your
+  locations stay.
+- **Update:** close it and extract the new zip over the old folder. `data`,
+  `configs` and `panel.env` are kept. There is no `psictl` on Windows.
 
 ## Before you add a location
 

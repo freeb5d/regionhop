@@ -27,6 +27,7 @@ Web 面板、Telegram 机器人和 SSH 命令行。每个出口都是一个始�
 - [功能介绍](#功能介绍)
 - [环境要求](#环境要求)
 - [安装](#安装)
+- [Windows](#windows)
 - [添加线路前需要做的事](#添加线路前需要做的事)
 - [使用方法](#使用方法)
 - [可用地区](#可用地区)
@@ -95,6 +96,19 @@ shell 命令，不是在菜单里输入的内容——菜单只接受数字。�
 > `regionhop-linux-<arch>.tar.gz` 中发布，支持 `amd64`、`arm64` 和 `armv7`。
 > 每个 regionhop 版本都会固定它所带的 `ConsoleClient` 版本，`psictl update`
 > 始终安装这个固定的整合包，而不是去拉取 Psiphon 的最新源码。
+
+## Windows
+
+从[最新版本](https://github.com/freeb5d/regionhop/releases/latest)下载
+`regionhop-windows-amd64.zip`（64 位 Windows 10 或 11），解压到普通文件夹（不要放在
+*Program Files*），然后运行 `psi-panel.exe`。窗口中会显示面板地址
+（`http://127.0.0.1:8443`），以及仅在首次运行时显示的随机密码。
+
+- 窗口打开时线路才会运行，关闭窗口会停止所有线路。下次启动时，未被你手动停止的线路会自动恢复。
+- 面板和代理只能从本机访问。在浏览器或 v2rayN 中填写 `127.0.0.1` 和线路端口（SOCKS5）。
+- 文件没有数字签名，SmartScreen 可能会提示：*更多信息 → 仍要运行*。
+- **忘记密码？** 关闭程序，删除 `panel.env` 后重新启动，线路会保留。
+- **更新：** 关闭程序，把新的 zip 解压覆盖到原文件夹。`data`、`configs` 和 `panel.env` 会保留。Windows 上没有 `psictl` 命令。
 
 ## 添加线路前需要做的事
 
