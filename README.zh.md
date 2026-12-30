@@ -4,12 +4,12 @@
 
 # regionhop
 
-**单台 Linux 服务器上的多地区隧道管理器：Psiphon、WARP、Opera 和 Hola 出口。**
+**单台 Linux 服务器或 Windows 电脑上的多地区隧道管理器：Psiphon、WARP、Opera 和 Hola 出口。**
 Web 面板、Telegram 机器人和 SSH 命令行。每个出口都是一个始终只在本机可访问的 SOCKS5 代理。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/panel-Go-00ADD8)](panel)
-[![Platform](https://img.shields.io/badge/platform-Debian%2FUbuntu%20(systemd)-informational)](install.sh)
+[![Platform](https://img.shields.io/badge/platform-Debian%2FUbuntu%2FFedora%2FArch%20%7C%20Windows-informational)](install.sh)
 [![Release](https://img.shields.io/github/v/release/freeb5d/regionhop)](https://github.com/freeb5d/regionhop/releases/latest)
 
 <p align="center">

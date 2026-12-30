@@ -4,12 +4,12 @@
 
 # regionhop
 
-**Менеджер многорегиональных туннелей для одного Linux-сервера: выходы Psiphon, WARP, Opera и Hola.**
+**Менеджер многорегиональных туннелей для одного Linux-сервера или ПК с Windows: выходы Psiphon, WARP, Opera и Hola.**
 Веб-панель, Telegram-бот и SSH CLI. Каждый выход — это SOCKS5-прокси, который всегда остаётся локальным.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/panel-Go-00ADD8)](panel)
-[![Platform](https://img.shields.io/badge/platform-Debian%2FUbuntu%20(systemd)-informational)](install.sh)
+[![Platform](https://img.shields.io/badge/platform-Debian%2FUbuntu%2FFedora%2FArch%20%7C%20Windows-informational)](install.sh)
 [![Release](https://img.shields.io/github/v/release/freeb5d/regionhop)](https://github.com/freeb5d/regionhop/releases/latest)
 
 <p align="center">

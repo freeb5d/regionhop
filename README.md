@@ -4,12 +4,12 @@
 
 # regionhop
 
-**Multi-region tunnel manager for a single Linux server: Psiphon, WARP, Opera and Hola exits.**
+**Multi-region tunnel manager for a single Linux server or a Windows PC: Psiphon, WARP, Opera and Hola exits.**
 Web panel, Telegram bot and SSH CLI. Every exit is a SOCKS5 proxy that stays local to the box — always.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/panel-Go-00ADD8)](panel)
-[![Platform](https://img.shields.io/badge/platform-Debian%2FUbuntu%2FFedora%2FArch%20(systemd)-informational)](install.sh)
+[![Platform](https://img.shields.io/badge/platform-Debian%2FUbuntu%2FFedora%2FArch%20%7C%20Windows-informational)](install.sh)
 [![Release](https://img.shields.io/github/v/release/freeb5d/regionhop)](https://github.com/freeb5d/regionhop/releases/latest)
 
 <p align="center">

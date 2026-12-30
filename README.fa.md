@@ -10,12 +10,12 @@
 
 <div align="center">
 
-**مدیر تونل چندمنطقه‌ای برای یک سرور لینوکس: خروجی‌های Psiphon، WARP، Opera و Hola.**
+**مدیر تونل چندمنطقه‌ای برای یک سرور لینوکس یا کامپیوتر ویندوزی: خروجی‌های Psiphon، WARP، Opera و Hola.**
 پنل وب، ربات تلگرام و SSH CLI. هر خروجی یک پروکسی SOCKS5 است که همیشه فقط روی همان سرور در دسترس می‌ماند.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/panel-Go-00ADD8)](panel)
-[![Platform](https://img.shields.io/badge/platform-Debian%2FUbuntu%20(systemd)-informational)](install.sh)
+[![Platform](https://img.shields.io/badge/platform-Debian%2FUbuntu%2FFedora%2FArch%20%7C%20Windows-informational)](install.sh)
 [![Release](https://img.shields.io/github/v/release/freeb5d/regionhop)](https://github.com/freeb5d/regionhop/releases/latest)
 
 <p align="center">
