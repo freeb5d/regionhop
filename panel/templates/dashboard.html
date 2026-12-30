@@ -24,9 +24,13 @@
     {{if .UpdateAvailable}}
     <div class="alert alert-update" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap">
       <span>{{tHTML .Lang "update.available" .LatestVersion .CurrentVersion}}</span>
+      {{if not .CanSelfUpdate}}
+      <a class="btn-sm" href="https://github.com/freeb5d/regionhop/releases/latest" target="_blank" rel="noopener">{{t .Lang "update.now"}}</a>
+      {{else}}
       <form class="inline" method="post" action="{{url "/update"}}" onsubmit="return confirm({{tf .Lang "update.confirm"}});">
         <button type="submit" class="btn-sm">{{t .Lang "update.now"}}</button>
       </form>
+      {{end}}
     </div>
     {{end}}
     <div class="page-header">

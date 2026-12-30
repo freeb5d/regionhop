@@ -18,7 +18,7 @@ import (
 // the panel -- no systemd timer or cron entry to install or clean up.
 // It restarts through restartTunnel, i.e. the same narrowly-scoped sudo rule
 // the Restart button already uses.
-var autoRestartPath = "/opt/psi-panel/data/auto-restart.json"
+var autoRestartPath = dataDir + "/auto-restart.json"
 
 const (
 	autoRestartTick    = time.Minute

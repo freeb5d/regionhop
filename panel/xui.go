@@ -22,9 +22,10 @@ import (
 // 127.0.0.1:<socks port>, so routing rules there can use it right away.
 // Only outbounds with that tag prefix are ever touched. This assumes 3x-ui
 // runs on the same server (the SOCKS ports are loopback-only).
+var xuiSettingsPath = dataDir + "/xui.json"
+
 const (
-	xuiSettingsPath = "/opt/psi-panel/data/xui.json"
-	xuiTagPrefix    = "regionhop-"
+	xuiTagPrefix = "regionhop-"
 )
 
 type xuiSettings struct {

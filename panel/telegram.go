@@ -24,7 +24,7 @@ import (
 // ID (which is how an admin finds it) and nothing else.
 var (
 	telegramAPI          = "https://api.telegram.org"
-	telegramSettingsPath = "/opt/psi-panel/data/telegram.json"
+	telegramSettingsPath = dataDir + "/telegram.json"
 )
 
 // Messages older than this are ignored, so a restart never replays old commands.

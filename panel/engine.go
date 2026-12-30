@@ -36,16 +36,17 @@ const (
 	legacyHolaOpera = "hola-opera" // 1.30.0/1.30.1; runs as Hola + WARP now
 )
 
-const (
-	coreDir        = "/opt/psi-panel/core"
-	psiphonBinary  = coreDir + "/ConsoleClient"
-	operaBinary    = coreDir + "/opera-proxy"
-	holaBinary     = coreDir + "/hola-proxy"
-	loopbackListen = "127.0.0.1"
+const loopbackListen = "127.0.0.1"
+
+var (
+	coreDir       = appDir + "/core"
+	psiphonBinary = coreDir + "/ConsoleClient" + exeSuffix
+	operaBinary   = coreDir + "/opera-proxy" + exeSuffix
+	holaBinary    = coreDir + "/hola-proxy" + exeSuffix
 )
 
 // WARP runs as an Xray WireGuard outbound. A variable so tests can replace it.
-var warpBinary = coreDir + "/xray"
+var warpBinary = coreDir + "/xray" + exeSuffix
 
 type engineInfo struct {
 	ID    string

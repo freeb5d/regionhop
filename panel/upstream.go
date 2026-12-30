@@ -20,16 +20,19 @@ import (
 // "proxy" mode points that straight at a SOCKS/HTTP proxy; "v2ray" mode
 // runs a bundled Xray (regionhop-upstream.service) with the user's outbound
 // and a loopback-only SOCKS inbound, and points UpstreamProxyUrl at that.
+var (
+	upstreamSettingsPath = dataDir + "/upstream.json"
+	upstreamXrayConfig   = dataDir + "/upstream-xray.json"
+)
+
 const (
-	upstreamSettingsPath = "/opt/psi-panel/data/upstream.json"
-	upstreamXrayConfig   = "/opt/psi-panel/data/upstream-xray.json"
-	upstreamUnit         = "regionhop-upstream.service"
+	upstreamUnit = "regionhop-upstream.service"
 	// Outside the tunnels' 19000-19999 range; loopback-only either way.
 	upstreamXrayPort = 18999
 )
 
 // A variable so tests can point it at a binary in a temp location.
-var xrayBinary = "/opt/psi-panel/core/xray"
+var xrayBinary = coreDir + "/xray" + exeSuffix
 
 const (
 	upstreamNone  = "none"

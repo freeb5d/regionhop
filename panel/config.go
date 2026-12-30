@@ -14,7 +14,7 @@ import (
 // the unprivileged panel process wrote — see install.sh's
 // fix_prefix_ownership for the full reasoning. data/ is where the panel
 // legitimately writes at runtime.
-const extraConfigPath = "/opt/psi-panel/data/extra-config.json"
+var extraConfigPath = dataDir + "/extra-config.json"
 
 // psiphonCreds holds the user-supplied Psiphon config, applied to every new
 // location. It's a raw JSON object pasted in from the user's own legitimate
@@ -127,7 +127,7 @@ func writeTunnelConfig(configsDir, dataDir string, t Tunnel, creds psiphonCreds)
 	// Protected: never overridable by pasted JSON.
 	cfg["EgressRegion"] = t.Region
 	cfg["LocalSocksProxyPort"] = t.SocksPort
-	cfg["ListenInterface"] = "lo"
+	cfg["ListenInterface"] = "" // 127.0.0.1; an interface name ("lo") does not exist on Windows
 	cfg["DisableLocalSocksProxy"] = false
 	cfg["DataRootDirectory"] = dir
 

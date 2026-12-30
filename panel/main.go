@@ -54,11 +54,12 @@ var tmpl = template.Must(template.New("").Funcs(template.FuncMap{
 	"langs": func() []langInfo { return supportedLangs },
 }).ParseFS(templateFS, "templates/*.html"))
 
-const (
-	registryPath    = "/opt/psi-panel/data/tunnels.json"
-	configsDir      = "/opt/psi-panel/configs"
-	dataDir         = "/opt/psi-panel/data"
-	coreVersionPath = "/opt/psi-panel/core/VERSION"
+// appDir is /opt/psi-panel on a server and the program's own folder on Windows.
+var (
+	configsDir      = appDir + "/configs"
+	dataDir         = appDir + "/data"
+	registryPath    = dataDir + "/tunnels.json"
+	coreVersionPath = appDir + "/core/VERSION"
 )
 
 // SOCKS port range new locations are allocated from. Default 19000-19999;
@@ -104,6 +105,8 @@ func main() {
 		return
 	}
 
+	killChildrenOnExit()
+
 	// A location's unit runs `psi-panel run-location <name>`; it has no
 	// panel.env, so this must come before anything that needs the panel's setup.
 	if len(os.Args) == 3 && os.Args[1] == "run-location" {
@@ -112,6 +115,8 @@ func main() {
 		}
 		return
 	}
+
+	preparePanel()
 
 	listenAddr := envOr("PANEL_LISTEN", "127.0.0.1:8443")
 	adminHash := os.Getenv("PANEL_ADMIN_HASH")
@@ -427,6 +432,7 @@ func (a *app) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		"CoreVersion":     coreVersion(),
 		"LatestVersion":   latest,
 		"UpdateAvailable": available,
+		"CanSelfUpdate":   canSelfUpdate,
 	}))
 }
 
@@ -523,7 +529,7 @@ func (a *app) addLocationEngine(name, engine, region string) (int, error) {
 		return 400, fmt.Errorf("invalid region")
 	}
 	if !engineInstalled(engine) {
-		return 400, fmt.Errorf("the %s engine is not installed on this server: run psictl update", engineLabel(engine))
+		return 400, fmt.Errorf("the %s engine is not installed on this server: update regionhop", engineLabel(engine))
 	}
 
 	a.mu.Lock()

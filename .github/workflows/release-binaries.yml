@@ -73,6 +73,9 @@ jobs:
             unzip -o -q "xray/$name/${xray_assets[$name]}" xray -d "xray/$name"
             chmod 0755 "xray/$name/xray"
           done
+          gh release download "$XRAY_VERSION" --repo XTLS/Xray-core --pattern Xray-windows-64.zip --dir xray/windows
+          echo "1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d  xray/windows/Xray-windows-64.zip" | sha256sum -c -
+          unzip -o -q xray/windows/Xray-windows-64.zip xray.exe -d xray/windows
 
       - name: Test panel (incl. generated V2Ray configs against real Xray)
         run: |
@@ -217,10 +220,57 @@ jobs:
             rm -rf "$workdir"
           done
 
+      # Unzip and run: psi-panel.exe with the engines in core\ next to it.
+      - name: Build and pack the Windows bundle
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          export CGO_ENABLED=0 GOOS=windows GOARCH=amd64
+          mkdir -p win/core
+          (cd panel && go build -ldflags "-X main.CurrentVersion=$VERSION" -o ../win/psi-panel.exe .)
+          (cd psiphon-tunnel-core/ConsoleClient && go build -o ../../win/core/ConsoleClient.exe .)
+          (cd opera-proxy && go build -trimpath -ldflags "-s -w" -o ../win/core/opera-proxy.exe .)
+          (cd hola-proxy && go build -trimpath -ldflags "-s -w" -o ../win/core/hola-proxy.exe .)
+          cp xray/windows/xray.exe win/core/
+          git -C psiphon-tunnel-core rev-parse --short HEAD > win/core/VERSION
+          cp LICENSE win/
+          (cd win && zip -q -r ../dist/regionhop-windows-amd64.zip .)
+
+      - name: Keep the Windows bundle for the test below (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: regionhop-windows-amd64
+          path: win
+          retention-days: 1
+
       - name: Upload bundles to the release
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release upload "${GITHUB_REF_NAME}" dist/*.tar.gz --clobber
+          gh release upload "${GITHUB_REF_NAME}" dist/*.tar.gz dist/*.zip --clobber
+
+  # The packed Windows build, run for real on Windows (manual runs only).
+  windows:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: regionhop-windows-amd64
+          path: win
+      - name: Test the panel on Windows
+        run: cd panel && go mod tidy && XRAY_BIN="$(cygpath -m "$GITHUB_WORKSPACE/win/core/xray.exe")" go test -count=1 ./...
+      - name: Run the packed build
+        run: bash .github/windows-smoke.sh win

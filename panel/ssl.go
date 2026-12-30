@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -32,9 +31,8 @@ import (
 // sslDir, where the panel loads them. They're re-copied every 12 hours so a
 // renewed certificate is picked up.
 var (
-	sslSettingsPath  = "/opt/psi-panel/data/ssl.json"
-	sslDir           = "/opt/psi-panel/data/ssl"
-	sslInstallScript = "/opt/regionhop-admin/install-cert.sh"
+	sslSettingsPath = dataDir + "/ssl.json"
+	sslDir          = dataDir + "/ssl"
 )
 
 type sslSettings struct {
@@ -101,7 +99,7 @@ func installCert(certPath, keyPath string) (subject, expires string, err error) 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	out, cerr := exec.CommandContext(ctx, "sudo", "-n", sslInstallScript, certPath, keyPath).CombinedOutput()
+	out, cerr := copyCertificate(ctx, certPath, keyPath)
 	if cerr != nil {
 		msg := strings.TrimSpace(string(out))
 		if msg == "" {
