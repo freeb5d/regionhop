@@ -123,6 +123,7 @@ func writeTunnelConfig(configsDir, dataDir string, t Tunnel, creds psiphonCreds)
 	if creds.UpstreamProxyURL != "" {
 		cfg["UpstreamProxyUrl"] = creds.UpstreamProxyURL
 	}
+	setUpstreamRetry(cfg)
 
 	// Protected: never overridable by pasted JSON.
 	cfg["EgressRegion"] = t.Region
@@ -139,6 +140,22 @@ func writeTunnelConfig(configsDir, dataDir string, t Tunnel, creds psiphonCreds)
 	return os.WriteFile(path, body, 0o600)
 }
 
+// setUpstreamRetry shortens Psiphon's 30 s pause between attempts to fetch its
+// server list, which a new location needs before it can connect, when that goes
+// through an upstream: one that answers only now and then is caught sooner. It
+// reports whether it changed cfg.
+func setUpstreamRetry(cfg map[string]any) bool {
+	const key = "FetchRemoteServerListRetryPeriodMilliseconds"
+	if u, _ := cfg["UpstreamProxyUrl"].(string); u == "" {
+		return false
+	}
+	if _, ok := cfg[key]; ok {
+		return false
+	}
+	cfg[key] = 3000
+	return true
+}
+
 func setDefault(m map[string]any, key string, val any) {
 	if _, ok := m[key]; !ok {
 		m[key] = val
@@ -149,11 +166,11 @@ func removeTunnelConfig(configsDir string, name string) error {
 	return os.Remove(filepath.Join(configsDir, name+".json"))
 }
 
-// ensureNoEstablishTimeout adds EstablishTunnelTimeoutSeconds=0 to saved
-// location configs written before regionhop set it, so they too keep trying
-// instead of giving up after Psiphon's 300s default. A value the user set is
+// ensureRetrySettings adds EstablishTunnelTimeoutSeconds=0 and the upstream
+// retry pause to saved location configs written before regionhop set them, so
+// they too keep trying instead of giving up after Psiphon's 300s default. A value the user set is
 // left alone. Takes effect the next time each location restarts.
-func ensureNoEstablishTimeout(dir string) {
+func ensureRetrySettings(dir string) {
 	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
 	for _, f := range files {
 		b, err := os.ReadFile(f)
@@ -164,10 +181,14 @@ func ensureNoEstablishTimeout(dir string) {
 		if json.Unmarshal(b, &cfg) != nil {
 			continue
 		}
-		if _, ok := cfg["EstablishTunnelTimeoutSeconds"]; ok {
+		changed := setUpstreamRetry(cfg)
+		if _, ok := cfg["EstablishTunnelTimeoutSeconds"]; !ok {
+			cfg["EstablishTunnelTimeoutSeconds"] = 0
+			changed = true
+		}
+		if !changed {
 			continue
 		}
-		cfg["EstablishTunnelTimeoutSeconds"] = 0
 		if out, err := json.MarshalIndent(cfg, "", "  "); err == nil {
 			os.WriteFile(f, out, 0o600)
 		}

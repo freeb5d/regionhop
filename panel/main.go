@@ -135,7 +135,7 @@ func main() {
 
 	startUpdateChecker(1 * time.Hour)
 	a.startAutoRestart()
-	ensureNoEstablishTimeout(configsDir)
+	ensureRetrySettings(configsDir)
 	startSSL()
 	a.startTelegram()
 	xuiSyncAsync()
